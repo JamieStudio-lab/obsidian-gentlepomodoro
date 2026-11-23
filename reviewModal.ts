@@ -47,11 +47,14 @@ import {
   DELETE_ITEM,
   EDIT_NOTE_LABEL,
   EDIT_TIMES_ITEM,
+  FIX_LABEL,
+  FIX_TITLE,
   LATEST_LABEL,
   LATEST_TITLE,
   LINE_CHANGED_TEXT,
   NEXT_DAY_LABEL,
   NEXT_MONTH_LABEL,
+  NOTE_HINT_LABEL,
   NOTE_REMOVED_STATUS,
   NOTE_SAVED_STATUS,
   NOTHING_CHANGED_STATUS,
@@ -73,6 +76,7 @@ import {
   UPDATE_LABEL,
   WITH_NOTES_LABEL,
   addMonths,
+  breakLineText,
   compareMonths,
   dateOf,
   dayGoalMinutes,
@@ -179,6 +183,18 @@ interface RowRecord {
   actions: Map<HTMLElement, (evt: MouseEvent) => void>;
 }
 
+/**
+ * The row's quiet controls (⋯, the pencil, "Add a note"): faded out until the
+ * row is hovered or holds the focus, shown while its editor or its menu is
+ * open, and always on touch (styles.css). Opacity only, so they keep their
+ * place and stay in the tab order.
+ */
+const QUIET_CLASS = "gp-review-quiet";
+/** The row whose ⋯ menu is open keeps its quiet controls shown. */
+const MENU_OPEN_CLASS = "is-menu-open";
+/** The rows' frame keeps room for the calendar while it is open (styles.css). */
+const CALENDAR_OPEN_CLASS = "is-calendar-open";
+
 type PopoverView = "days" | "months";
 
 /** The tag a node is, for the stub's `tag` as well as the DOM's tagName. */
@@ -239,6 +255,7 @@ export class ReviewSessions extends Component {
   private readonly todayBtn: HTMLElement;
   private readonly summaryEl: HTMLElement;
   private readonly notesChip: HTMLElement;
+  private readonly notesCheck: HTMLElement;
   private readonly frameEl: HTMLElement;
   private readonly listEl: HTMLElement;
   private readonly statusEl: HTMLElement;
@@ -272,8 +289,12 @@ export class ReviewSessions extends Component {
 
     this.rootEl = parent.createDiv("gp-review");
 
+    // The date bar, its calendar and the summary stay at the top while the
+    // rows scroll (sticky, styles.css); the calendar hangs from this block.
+    const top = this.rootEl.createDiv("gp-review-top");
+
     // 1. The date bar.
-    const bar = this.rootEl.createDiv("gp-review-bar");
+    const bar = top.createDiv("gp-review-bar");
     this.prevBtn = this.iconButton(bar, "gp-review-step", "chevron-left", PREVIOUS_DAY_LABEL);
     this.dateBtn = bar.createEl("button", {
       cls: "gp-review-date",
@@ -290,7 +311,7 @@ export class ReviewSessions extends Component {
     });
 
     // 2. The calendar, under the date (inside the dialog, not a second Modal).
-    this.popoverEl = this.rootEl.createDiv({
+    this.popoverEl = top.createDiv({
       cls: "gp-review-popover gp-hidden",
       attr: { role: "dialog", "aria-label": CHOOSE_DAY_LABEL },
     });
@@ -327,13 +348,16 @@ export class ReviewSessions extends Component {
     });
 
     // 3. The summary, and the "With notes" chip at its right.
-    const summaryRow = this.rootEl.createDiv("gp-review-summary-row");
+    const summaryRow = top.createDiv("gp-review-summary-row");
     this.summaryEl = summaryRow.createDiv("gp-review-summary");
+    // A filter: on, it is tinted and carries a check (aria-pressed says so too).
     this.notesChip = summaryRow.createEl("button", {
       cls: "gp-review-chip",
-      text: WITH_NOTES_LABEL,
       attr: { type: "button", "aria-pressed": "false" },
     });
+    this.notesCheck = this.notesChip.createSpan({ cls: "gp-review-chip-check gp-hidden" });
+    setIcon(this.notesCheck, "check");
+    this.notesChip.createSpan({ cls: "gp-review-chip-label", text: WITH_NOTES_LABEL });
 
     // 4. The rows, in a frame whose height eases between days.
     this.frameEl = this.rootEl.createDiv("gp-review-frame");
@@ -646,7 +670,13 @@ export class ReviewSessions extends Component {
     this.summaryEl.createSpan({ cls: "gp-review-summary-text", text: day.summary.text });
     const fraction = goalFraction(day.summary);
     if (fraction !== null) {
-      this.summaryEl.createEl("progress", {
+      // The calendar rings' colour, orange to blue: the wrapper carries the
+      // one published property, and the <progress> inside reads it.
+      const wrap = this.summaryEl.createSpan({
+        cls: `gp-review-meter-wrap${fraction >= 1 ? " is-met" : ""}`,
+      });
+      setProgress(wrap, fraction);
+      wrap.createEl("progress", {
         cls: "gp-review-meter",
         attr: { max: "1", value: String(fraction), "aria-hidden": "true" },
       });
@@ -742,22 +772,54 @@ export class ReviewSessions extends Component {
     });
     const time = el.createDiv("gp-review-time");
     time.createSpan({ cls: "gp-review-span", text: row.span });
-    if (row.duration !== "") time.createSpan({ cls: "gp-review-duration", text: row.duration });
+    // A break is one thin line: its length goes with its kind ("Short break · 5m").
+    if (row.duration !== "" && row.kind !== "break") {
+      time.createSpan({ cls: "gp-review-duration", text: row.duration });
+    }
 
     const body = el.createDiv("gp-review-body");
     const head = body.createDiv("gp-review-head");
     if (row.kind === "break") {
-      head.createSpan({ cls: "gp-review-task is-muted", text: row.kindLabel });
+      head.createSpan({ cls: "gp-review-task is-muted", text: breakLineText(row) });
     } else if (row.taskName === null) {
       head.createSpan({ cls: "gp-review-task is-muted", text: NO_TASK_TEXT });
     } else {
       head.createSpan({ cls: "gp-review-task", text: row.taskName });
     }
     if (row.skipped) head.createSpan({ cls: "gp-review-tag", text: SKIPPED_TAG });
+    // Why a row can't hold a note: an ⓘ after the name, its title the reason,
+    // and a press (or a tap) opens the reason as a line under the row.
+    if (row.note === null && !row.canNote && row.noteHint !== null) {
+      const info = head.createEl("button", {
+        cls: "gp-review-hint-btn clickable-icon",
+        attr: {
+          type: "button",
+          "aria-label": NOTE_HINT_LABEL,
+          title: row.noteHint,
+          "aria-expanded": "false",
+        },
+      });
+      setIcon(info, "info");
+      const hintEl = body.createDiv({ cls: "gp-review-hint gp-hidden", text: row.noteHint });
+      let open = false;
+      actions.set(info, () => {
+        open = !open;
+        hintEl.toggleClass("gp-hidden", !open);
+        info.setAttr("aria-expanded", open ? "true" : "false");
+      });
+    }
     for (const warning of row.warnings) {
       const line = body.createDiv("gp-review-warning");
       setIcon(line.createSpan({ cls: "gp-review-warning-icon" }), "alert-triangle");
-      line.createSpan({ text: warning });
+      line.createSpan({ cls: "gp-review-warning-text", text: warning.text });
+      if (warning.fix) {
+        const fix = line.createEl("button", {
+          cls: "gp-review-fix",
+          text: FIX_LABEL,
+          attr: { type: "button", title: FIX_TITLE },
+        });
+        actions.set(fix, () => void this.editTimes(this.date, row));
+      }
     }
     const noteEl = body.createDiv("gp-review-note");
     if (row.note !== null) {
@@ -772,7 +834,7 @@ export class ReviewSessions extends Component {
       if (row.note.text !== "") shown.createSpan({ cls: "gp-review-words", text: row.note.text });
       if (row.canNote) {
         const edit = shown.createEl("button", {
-          cls: "gp-review-edit-note clickable-icon",
+          cls: `gp-review-edit-note clickable-icon ${QUIET_CLASS}`,
           attr: { type: "button", "aria-label": EDIT_NOTE_LABEL },
         });
         setIcon(edit, "pencil");
@@ -781,19 +843,17 @@ export class ReviewSessions extends Component {
       }
     } else if (row.canNote) {
       const add = noteEl.createEl("button", {
-        cls: "gp-review-add-note",
+        cls: `gp-review-add-note ${QUIET_CLASS}`,
         attr: { type: "button" },
       });
       setIcon(add.createSpan({ cls: "gp-review-add-note-icon" }), "plus");
       add.createSpan({ text: ADD_NOTE_LABEL });
       noteBtn = add;
       actions.set(add, () => this.openEditor(row, el, noteEl));
-    } else if (row.noteHint !== null) {
-      noteEl.createDiv({ cls: "gp-review-hint", text: row.noteHint });
     }
 
     const more = el.createEl("button", {
-      cls: "gp-review-more clickable-icon",
+      cls: `gp-review-more clickable-icon ${QUIET_CLASS}`,
       attr: { type: "button", "aria-label": ROW_MENU_LABEL, "aria-haspopup": "menu" },
     });
     setIcon(more, "more-horizontal");
@@ -811,6 +871,9 @@ export class ReviewSessions extends Component {
   ): void {
     const date = this.date;
     const menu = new Menu().setUseNativeMenu(false);
+    // Its row keeps ⋯ shown while the menu is open, though the pointer has left.
+    rowEl.toggleClass(MENU_OPEN_CLASS, true);
+    menu.onHide(() => rowEl.toggleClass(MENU_OPEN_CLASS, false));
     menu.addItem((item) =>
       item
         .setTitle(EDIT_TIMES_ITEM)
@@ -1062,6 +1125,7 @@ export class ReviewSessions extends Component {
     }
     this.withNotes = !this.withNotes;
     this.notesChip.setAttr("aria-pressed", this.withNotes ? "true" : "false");
+    this.notesCheck.toggleClass("gp-hidden", !this.withNotes);
     // A click during the last one's move: that move is dropped (the channel),
     // and what it left for its own end goes now.
     this.dropGhosts();
@@ -1156,6 +1220,7 @@ export class ReviewSessions extends Component {
     this.calYear = this.calMonth.year;
     this.popoverView = "days";
     this.popoverEl.toggleClass("gp-hidden", false);
+    this.rootEl.toggleClass(CALENDAR_OPEN_CLASS, true);
     this.dateBtn.setAttr("aria-expanded", "true");
     this.paintCalendar();
     this.syncScope();
@@ -1172,7 +1237,9 @@ export class ReviewSessions extends Component {
     this.syncScope();
     if (focusBack) this.dateBtn.focus();
     void this.motion.popoverOut(this.popoverEl, () => {
-      if (!this.popoverOpen) this.popoverEl.toggleClass("gp-hidden", true);
+      if (this.popoverOpen) return;
+      this.popoverEl.toggleClass("gp-hidden", true);
+      this.rootEl.toggleClass(CALENDAR_OPEN_CLASS, false);
     });
   }
 

@@ -37,6 +37,7 @@ import {
   describeLoggedLine,
   editedLine,
   findLoggedLine,
+  formEndText,
   formFromLine,
   insertSessionLine,
   loggedLines,
@@ -1050,6 +1051,7 @@ export class LogTools {
       submitText: "Add",
       canDelete: false,
       tasks: () => this.taskChoices(),
+      endText: (form) => formEndText(form, toMoment),
       check: (form) => {
         const built = sessionFromForm(form, { toMoment, nowMs: Date.now() });
         return built.ok ? null : built.message;
@@ -1281,6 +1283,7 @@ export class LogTools {
       canDelete: true,
       noteHint: noteParts.hint,
       tasks: () => this.taskChoices(),
+      endText: (form) => formEndText(form, toMoment, { line, initial }),
       check: (form) => {
         const result = edit(form);
         return result.kind === "error" ? result.message : null;

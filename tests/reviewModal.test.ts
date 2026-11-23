@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
 import moment from "moment";
 import type { App } from "obsidian";
 // The recording stubs, by path so `tsc` sees their extra members.
@@ -23,6 +24,8 @@ import type { RunningMove } from "../reviewMotion";
 import {
   DELETE_ITEM,
   EDIT_TIMES_ITEM,
+  FIX_LABEL,
+  NOTE_HINT_LABEL,
   LINE_CHANGED_TEXT,
   NOTE_SAVED_STATUS,
   NOT_SAVED_TEXT,
@@ -253,11 +256,19 @@ describe("opening", () => {
     await flush();
     expect(today.body.shownDate).toBe("2026-10-02");
     expect(rows(today.root)).toHaveLength(2);
-    expect(one(today.root, "gp-review-summary-text").text).toBe("40m of 2h · 2 sessions · 1 note");
-    // The meter: a <progress> with the fraction, no style written.
+    expect(one(today.root, "gp-review-summary-text").text).toBe(
+      "40m focused · goal 2h · 2 sessions · 1 note"
+    );
+    // The meter: a <progress> with the fraction, no style written on it; its
+    // wrapper carries the one published property, for the rings' colour.
     const meter = one(today.root, "gp-review-meter");
     expect(meter.tag).toBe("progress");
     expect(Number(meter.attrs.value)).toBeCloseTo(1 / 3);
+    expect(meter.style.props).toEqual({});
+    const wrap = one(today.root, "gp-review-meter-wrap");
+    expect(wrap.children).toEqual([meter]);
+    expect(Number(wrap.style.props["--gp-review-progress"])).toBeCloseTo(1 / 3, 3);
+    expect(wrap.classes).not.toContain("is-met");
   });
 
   it("shows a written note in a neutral chip with its words, and Add a note where it can", async () => {
@@ -1242,6 +1253,259 @@ describe("events and lifetime", () => {
     expect(root.listeners.input ?? []).toEqual([]);
     expect(f.stopped).toBe(1);
     expect(f.popped).toEqual(f.pushed);
+  });
+});
+
+describe("the polish (0.7.3)", () => {
+  const REST = (d: string) =>
+    `- ☕ Rest [Start:: ${d} 10:20:00] [End:: ${d} 10:25:00] [Scheduled:: 300] [Total:: 300] [Type:: short-break] ${tail("sr00000001")}`;
+  /** Total 9000 s over a 20-minute span: Check log's "total" finding. */
+  const BAD = (d: string) =>
+    line(d, "12:00", "sz00000001").replace("[Total:: 1200]", "[Total:: 9000]");
+  /** No Session: a line logged before 0.7.0, which can't hold a note. */
+  const OLD = (d: string) => line(d, "13:00", "x").replace(/ \[Session::.*$/u, "");
+  /** Two logs on one day overlapping: a finding in Check log's own words. */
+  const OVER = (d: string) => line(d, "10:05", "so00000001");
+  const DAY = "2026-10-02";
+  const files = () => ({
+    [DAY]: [line(DAY, "10:00", "sa00000001"), REST(DAY), BAD(DAY), OLD(DAY), ""].join("\n"),
+    "2026-10-01": [line("2026-10-01", "10:00", "sb00000001"), OVER("2026-10-01"), ""].join("\n"),
+  });
+
+  it("marks the row's ⋯, pencil and Add a note quiet, and nothing else", async () => {
+    const { root } = mount(fake());
+    await flush();
+    const quiet = all(root, "gp-review-quiet");
+    expect(
+      quiet.map((q) => q.classes.find((c) => c !== "gp-review-quiet" && c !== "clickable-icon"))
+    ).toEqual(["gp-review-edit-note", "gp-review-more", "gp-review-add-note", "gp-review-more"]);
+    // Opacity, never hidden: they stay in the DOM and the tab order.
+    for (const q of quiet) expect(q.classes).not.toContain("gp-hidden");
+  });
+
+  it("keeps a row's controls shown while its menu is open, and lets go when it hides", async () => {
+    const { root } = mount(fake());
+    await flush();
+    const row = rows(root)[1];
+    click(root, one(row, "gp-review-more"));
+    expect(row.classes).toContain("is-menu-open");
+    expect(rows(root)[0].classes).not.toContain("is-menu-open");
+    Menu.last?.hide();
+    expect(row.classes).not.toContain("is-menu-open");
+  });
+
+  it("draws a break as one thin line, its length after its kind, its menu still there", async () => {
+    const f = fake(files());
+    const { root } = mount(f);
+    await flush();
+    const brk = rows(root)[1];
+    expect(brk.classes).toContain("is-break");
+    expect(one(brk, "gp-review-task").text).toBe("Short break · 5m");
+    expect(one(brk, "gp-review-span").text).toBe("10:20–10:25");
+    expect(all(brk, "gp-review-duration")).toEqual([]);
+    // A focus row keeps its length under its range.
+    expect(one(rows(root)[0], "gp-review-duration").text).toBe("20m");
+    click(root, one(brk, "gp-review-more"));
+    Menu.last?.items[0].click?.();
+    await flush();
+    expect(f.edited.map((l) => l.text)).toEqual([files()[DAY].split("\n")[1]]);
+  });
+
+  it("says a Total that doesn't add up plainly, and Fix opens Edit for that line", async () => {
+    const f = fake(files());
+    const { root } = mount(f);
+    await flush();
+    const bad = rows(root)[2];
+    const warning = one(bad, "gp-review-warning");
+    expect(one(warning, "gp-review-warning-text").text).toBe(
+      "Logged 2h 30m, but the times add up to 20m."
+    );
+    const fix = one(warning, "gp-review-fix");
+    expect(fix.text).toBe(FIX_LABEL);
+    expect(fix.attrs.title).toBe(EDIT_TIMES_ITEM);
+    click(root, fix);
+    await flush();
+    expect(f.edited.map((l) => l.text)).toEqual([files()[DAY].split("\n")[2]]);
+  });
+
+  it("keeps Check log's words, and no Fix, for every other finding", async () => {
+    const { root } = mount(fake(files()), "2026-10-01");
+    await flush();
+    const warning = one(rows(root)[1], "gp-review-warning");
+    expect(one(warning, "gp-review-warning-text").text).toMatch(
+      /^Starts at 2026-10-01 10:05:00, before/u
+    );
+    expect(all(warning, "gp-review-fix")).toEqual([]);
+  });
+
+  it("puts a row's no-note reason behind an ⓘ, opened by a press under the row", async () => {
+    const { root } = mount(fake(files()));
+    await flush();
+    const old = rows(root)[3];
+    const info = one(old, "gp-review-hint-btn");
+    const hint = one(old, "gp-review-hint");
+    expect(info.attrs["aria-label"]).toBe(NOTE_HINT_LABEL);
+    expect(info.attrs.title).toBe(hint.text);
+    expect(hint.text).toMatch(/0\.7\.0/u);
+    expect(info.attrs["aria-expanded"]).toBe("false");
+    expect(hint.classes).toContain("gp-hidden");
+    // The info button sits in the row's head, after the name.
+    expect(info.parent?.classes).toContain("gp-review-head");
+    click(root, info);
+    expect(hint.classes).not.toContain("gp-hidden");
+    expect(info.attrs["aria-expanded"]).toBe("true");
+    click(root, info);
+    expect(hint.classes).toContain("gp-hidden");
+    expect(info.attrs["aria-expanded"]).toBe("false");
+    // A row that can hold a note has no ⓘ.
+    expect(all(rows(root)[0], "gp-review-hint-btn")).toEqual([]);
+  });
+
+  it("shows the With notes chip's check only while it is on", async () => {
+    const { root } = mount(fake());
+    await flush();
+    const chip = one(root, "gp-review-chip");
+    const check = one(chip, "gp-review-chip-check");
+    expect(check.icon).toBe("check");
+    expect(text(chip)).toBe("With notes");
+    expect(check.classes).toContain("gp-hidden");
+    click(root, chip);
+    expect(chip.attrs["aria-pressed"]).toBe("true");
+    expect(check.classes).not.toContain("gp-hidden");
+    click(root, chip);
+    expect(check.classes).toContain("gp-hidden");
+  });
+
+  it("marks a met day's meter", async () => {
+    const f = fake();
+    f.host.goalSetting = () => 30;
+    const { root } = mount(f);
+    await flush();
+    expect(one(root, "gp-review-summary-text").text).toBe(
+      "40m focused · goal 30m met · 2 sessions · 1 note"
+    );
+    const wrap = one(root, "gp-review-meter-wrap");
+    expect(wrap.classes).toContain("is-met");
+    expect(wrap.style.props["--gp-review-progress"]).toBe("1");
+  });
+
+  it("keeps the date bar, the calendar and the summary in one pinned block", async () => {
+    const { root } = mount(fake());
+    await flush();
+    const top = one(root, "gp-review-top");
+    expect(top.parent).toBe(root);
+    expect(top.children.map((c) => c.classes[0])).toEqual([
+      "gp-review-bar",
+      "gp-review-popover",
+      "gp-review-summary-row",
+    ]);
+    // The rows' frame and the footer follow it.
+    expect(root.children.map((c) => c.classes[0])).toEqual([
+      "gp-review-top",
+      "gp-review-frame",
+      "gp-review-footer",
+    ]);
+  });
+
+  it("holds room for the calendar while it shows, and gives it back once it is hidden", async () => {
+    const f = fake();
+    const { root } = mount(f);
+    await flush();
+    expect(root.classes).not.toContain("is-calendar-open");
+    click(root, one(root, "gp-review-date"));
+    expect(root.classes).toContain("is-calendar-open");
+    click(root, one(root, "gp-review-date"));
+    await flush();
+    expect(one(root, "gp-review-popover").classes).toContain("gp-hidden");
+    expect(root.classes).not.toContain("is-calendar-open");
+  });
+});
+
+describe("the polish's styles (0.7.3)", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8").replace(
+    /\/\*[\s\S]*?\*\//gu,
+    ""
+  );
+  /** The body of the rule whose selector list is exactly `sel` (whitespace aside). */
+  const body = (sel: string, within = css): string => {
+    const want = sel.replace(/\s+/gu, " ").trim();
+    for (const m of within.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
+      if (m[1].replace(/\s+/gu, " ").trim() === want) return m[2];
+    }
+    throw new Error(`no rule ${sel}`);
+  };
+  /** Every `@media <query>` block's text, joined: rules inside media blocks only. */
+  const media = (query: string): string => {
+    const blocks: string[] = [];
+    for (
+      let at = css.indexOf(`@media ${query}`);
+      at !== -1;
+      at = css.indexOf(`@media ${query}`, at + 1)
+    ) {
+      let depth = 0;
+      for (let i = css.indexOf("{", at); i < css.length; i++) {
+        if (css[i] === "{") depth++;
+        if (css[i] === "}" && --depth === 0) {
+          blocks.push(css.slice(css.indexOf("{", at) + 1, i));
+          break;
+        }
+      }
+    }
+    return blocks.join("\n");
+  };
+
+  it("fades the quiet controls, and shows them on hover, focus, editing, an open menu and touch", () => {
+    expect(body(".gp-review .gp-review-row .gp-review-quiet")).toMatch(/opacity:\s*0;/u);
+    expect(
+      body(`.gp-review .gp-review-row:hover .gp-review-quiet,
+        .gp-review .gp-review-row:focus-within .gp-review-quiet,
+        .gp-review .gp-review-row.is-editing .gp-review-quiet,
+        .gp-review .gp-review-row.is-menu-open .gp-review-quiet`)
+    ).toMatch(/opacity:\s*1;/u);
+    expect(
+      body(`body.is-mobile .gp-review .gp-review-row .gp-review-quiet,
+        body.is-tablet .gp-review .gp-review-row .gp-review-quiet`)
+    ).toMatch(/opacity:\s*1;/u);
+    expect(
+      body(".gp-review .gp-review-list .gp-review-row .gp-review-quiet", media("(hover: none)"))
+    ).toMatch(/opacity:\s*1;/u);
+    // Never display or visibility: they keep their place and the tab order.
+    expect(body(".gp-review .gp-review-row .gp-review-quiet")).not.toMatch(/display|visibility/u);
+    // The fade stops under reduced motion, by the same selector.
+    expect(
+      body(".gp-review .gp-review-row .gp-review-quiet", media("(prefers-reduced-motion: reduce)"))
+    ).toMatch(/transition:\s*none/u);
+  });
+
+  it("pins the top block and the footer on the dialog's own ground", () => {
+    for (const sel of [".gp-review-top", ".gp-review-footer"]) {
+      expect(body(sel)).toMatch(/position:\s*sticky;/u);
+      expect(body(sel)).toMatch(/background-color:\s*var\(--modal-background\);/u);
+    }
+    // To the scroller's very edge, over its 16px padding, not inside it.
+    const edge = /:\s*calc\(-1 \* var\(--size-4-4, var\(--gp-space-7\)\)\);/u.source;
+    expect(body(".gp-review-top")).toMatch(new RegExp(`(?:^|\\s)top${edge}`, "u"));
+    expect(body(".gp-review-footer")).toMatch(new RegExp(`(?:^|\\s)bottom${edge}`, "u"));
+    expect(body(".gp-review-footer")).toMatch(/padding-bottom:\s*var\(--size-4-4/u);
+    expect(body(".gp-review.is-calendar-open .gp-review-frame")).toMatch(/min-height:\s*280px/u);
+  });
+
+  it("colours the meter as the rings, and the editor has no frame of its own", () => {
+    expect(body(".gp-review-meter::-webkit-progress-value")).toMatch(/var\(--gp-review-ring-ink/u);
+    expect(css).toMatch(
+      /\.gp-review-cal-mini-bar,\s*\.gp-review-meter-wrap\s*\{\s*--gp-review-ring-ink:/u
+    );
+    expect(body(".gp-note.gp-note-in-modal.gp-review-editor")).toMatch(/border:\s*none;/u);
+    const face = body(".gp-note.gp-review-editor .gp-note-faces button.gp-note-face");
+    expect(face).toMatch(/width:\s*32px;/u);
+    expect(face).toMatch(/border-radius:\s*var\(--gp-radius-pill\);/u);
+    expect(
+      body('.gp-note.gp-review-editor .gp-note-faces button.gp-note-face[aria-pressed="true"]')
+    ).toMatch(/var\(--interactive-accent\)/u);
+    expect(
+      body(`body.is-mobile .gp-note.gp-review-editor .gp-note-faces button.gp-note-face,
+        body.is-tablet .gp-note.gp-review-editor .gp-note-faces button.gp-note-face`)
+    ).toMatch(/width:\s*36px;/u);
   });
 });
 

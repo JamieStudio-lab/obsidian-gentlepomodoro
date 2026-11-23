@@ -33,8 +33,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
     to choose a month and year: the years are pills, and each month shows a
     tiny chart of its days and its total focus time. Months and years without
     logs can't be pressed.
-  - A line for the day: the focus time against the goal, the sessions, breaks
-    and notes, with a thin meter. **With notes** shows only the sessions that
+  - A line for the day ("5h focused · goal 3h met"), the sessions, breaks and
+    notes, with a thin meter in the rings' colours. **With notes** shows only the sessions that
     have one.
   - One row per session: times, length, task, a **skipped** tag, and its note.
     Each row shows a warning when **Check log** would flag that line (a total
@@ -54,6 +54,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Keys: ← and → step between days when no box has focus. In the calendar,
     arrows move between logged days, Page Up and Page Down change month, and
     Enter picks. Escape closes the calendar, then the editor, then the dialog.
+  - The date bar and the bottom buttons stay in place while a long day's
+    sessions scroll. A row's buttons (**⋯**, the pencil, **Add a note**) show
+    when you point at the row or tab into it, and always on a touch screen. A
+    break is one short, muted line. A session that can't hold a note has a
+    small info button that says why.
+  - A total that doesn't add up is said in plain words ("Logged 2h 30m, but
+    the times add up to 25m.") with a **Fix** button that opens the form.
+    **Check log** keeps its own wording.
   - The day updates by itself when its log file changes while the dialog is
     open. Opening, switching day, the calendar, the editor and deleting all
     move softly, and none of it moves when your system asks to reduce motion.
@@ -67,6 +75,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   today when there are no logs. The old list of one day's sessions is gone. A
   note changed here is saved quietly, with a short line in the dialog instead of
   a notice.
+- **The session form** (Add a session, and Edit from a row) is shorter. Date,
+  start and active minutes share one line, with a date picker and a time
+  picker. A line under them shows when the session ends, worked out the way the
+  log line is written. Task and Status are hidden for a break. **Delete** sits
+  at the left, apart from **Cancel** and **Save**.
 - A session logged in a file named in another script's digits can be read, but
   changes to it are refused ("line changed") until **Convert old log lines**
   renames the file.

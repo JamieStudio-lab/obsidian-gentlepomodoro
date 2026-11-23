@@ -12,6 +12,7 @@ import {
   describeLoggedLine,
   editedLine,
   findLoggedLine,
+  formEndText,
   formFromLine,
   insertSessionLine,
   loggedLines,
@@ -1374,5 +1375,123 @@ describe.each([
       expect(loggedLines(twoPauses(3604))[0].start).toBe(firstPass);
       expect(time(edit(twoPauses(3604), { minutes: "90" }), "End")).toBe(`${hh(hour)}:30`);
     });
+
+    it("shows the dialog the End the edit writes (formEndText)", () => {
+      const text = line(start, end, 1500);
+      const logged = loggedLines(text)[0];
+      const initial = formFromLine(logged, toMoment);
+      if (!initial) throw new Error("unreadable");
+      const shown = (set: Partial<SessionForm>) =>
+        formEndText({ ...initial, ...set }, toMoment, { line: logged, initial });
+      const clock = (hhmm: string) =>
+        `Ends ${moment(`${date} ${hhmm}`, "YYYY-MM-DD HH:mm").format("LT")}`;
+      expect(shown({})).toBe(clock(end));
+      expect(shown({ time: moveTo })).toBe(clock(time(edit(text, { time: moveTo }), "End") ?? ""));
+      expect(shown({ time: moveTo })).toBe(clock(movedEnd));
+      expect(shown({ minutes: "30" })).toBe(
+        clock(time(edit(text, { minutes: "30" }), "End") ?? "")
+      );
+    });
   }
 );
+
+describe("the end the session dialog shows (formEndText, 0.7.3)", () => {
+  const clock = (h: number, m: number, d = 2) => moment(at(2026, 10, d, h, m)).format("LT");
+
+  it("is the start plus the minutes for a new session, as sessionFromForm writes it", () => {
+    expect(formEndText(form(), toMoment)).toBe(`Ends ${clock(9, 55)}`);
+    const built = add({ time: "23:50", minutes: "20" }, at(2026, 10, 4, 0, 0));
+    expect(built.ok && built.session.endTime.valueOf()).toBe(at(2026, 10, 3, 0, 10));
+    expect(formEndText(form({ time: "23:50", minutes: "20" }), toMoment)).toBe(
+      `Ends ${clock(0, 10, 3)} (+1 day)`
+    );
+  });
+
+  it("counts the days from the session's own day, not from today", () => {
+    // Long ago, past midnight: still "+1 day", never "today" arithmetic.
+    expect(
+      formEndText(form({ date: "2020-01-01", time: "23:00", minutes: "120" }), toMoment)
+    ).toMatch(/\(\+1 day\)$/);
+    expect(
+      formEndText(
+        form({ date: "2026-10-02", time: "00:00", minutes: String(MAX_SESSION_MINUTES) }),
+        toMoment
+      )
+    ).toBe(`Ends ${clock(0, 0, 3)} (+1 day)`);
+  });
+
+  it.each([
+    ["an empty date", { date: "" }],
+    ["a date that isn't one", { date: "2026-13-40" }],
+    ["an empty time", { time: "" }],
+    ["a time that isn't one", { time: "9.30" }],
+    ["no minutes", { minutes: "" }],
+    ["too few minutes", { minutes: "0" }],
+    ["too many minutes", { minutes: String(MAX_SESSION_MINUTES + 1) }],
+  ])("shows nothing for %s", (_name, set) => {
+    expect(formEndText(form(set), toMoment)).toBeNull();
+  });
+
+  describe("for a logged line, the End editedLine writes", () => {
+    // 09:00 to 09:35, paused 09:10 to 09:20: 25 minutes active.
+    const PAUSED =
+      '- 🍅 Focus [Task:: No Task] [Start:: 2026-10-02 09:00:00] [End:: 2026-10-02 09:35:00] [Scheduled:: 1500] [Pauses:: ["2026-10-02 09:10:00 - 2026-10-02 09:20:00"]] [Total:: 1500] [Status:: finished] [Type:: focus] [Overtime:: 0]';
+    const logged = loggedLines(PAUSED)[0];
+    const initial = formFromLine(logged, toMoment) as SessionForm;
+    const shown = (set: Partial<SessionForm>) =>
+      formEndText({ ...initial, ...set }, toMoment, { line: logged, initial });
+    const written = (set: Partial<SessionForm>) => {
+      const result = editedLine(
+        logged,
+        initial,
+        { ...initial, ...set },
+        { toMoment, nowMs: NOW, dayStartHour: 0, fileDate: "2026-10-02" }
+      );
+      const end =
+        result.kind === "ok"
+          ? parseLogLine(result.text)?.values.get("End")
+          : PAUSED.match(/End:: ([^\]]+)/)?.[1];
+      return `Ends ${moment(end, "YYYY-MM-DD HH:mm:ss").format("LT")}`;
+    };
+
+    it.each([
+      ["as it opened, its pause kept", {}, clock(9, 35)],
+      ["another task: the times stay", { status: "cancelled" as const }, clock(9, 35)],
+      ["moved, the pause with it", { time: "10:00" }, clock(10, 35)],
+      ["a new length: from the start, no pauses", { minutes: "30" }, clock(9, 30)],
+      ["moved and a new length", { time: "10:00", minutes: "30" }, clock(10, 30)],
+      ["the length typed as it was", { minutes: "025" }, clock(9, 35)],
+    ])("%s", (_name, set, expected) => {
+      expect(shown(set)).toBe(`Ends ${expected}`);
+      expect(shown(set)).toBe(written(set));
+    });
+
+    it("shows nothing for values the save would refuse", () => {
+      expect(shown({ time: "" })).toBeNull();
+      expect(shown({ minutes: "0" })).toBeNull();
+      // Left as it opened, a length the box couldn't take is not checked.
+      const short =
+        "- 🍅 Focus [Task:: No Task] [Start:: 2026-10-02 09:00:00] [End:: 2026-10-02 09:00:20] [Scheduled:: 1500] [Pauses:: []] [Total:: 20] [Status:: finished] [Type:: focus]";
+      const line = loggedLines(short)[0];
+      const opened = formFromLine(line, toMoment) as SessionForm;
+      expect(opened.minutes).toBe("0");
+      expect(formEndText(opened, toMoment, { line, initial: opened })).toBe(`Ends ${clock(9, 0)}`);
+    });
+
+    it("shows nothing when the line's own end can't be read", () => {
+      const noEnd =
+        "- 🍅 Focus [Task:: No Task] [Start:: 2026-10-02 09:00:00] [End:: later] [Scheduled:: 1500] [Pauses:: []] [Total:: 1500] [Status:: finished] [Type:: focus]";
+      const line = loggedLines(noEnd)[0];
+      const opened = formFromLine(line, toMoment) as SessionForm;
+      expect(formEndText(opened, toMoment, { line, initial: opened })).toBeNull();
+      // Moving it is refused (FORM_UNSAFE_MESSAGE), so nothing either.
+      expect(
+        formEndText({ ...opened, time: "10:00" }, toMoment, { line, initial: opened })
+      ).toBeNull();
+      // A new length is from its start, which is known.
+      expect(formEndText({ ...opened, minutes: "30" }, toMoment, { line, initial: opened })).toBe(
+        `Ends ${clock(9, 30)}`
+      );
+    });
+  });
+});

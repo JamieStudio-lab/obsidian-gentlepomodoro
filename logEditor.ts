@@ -530,6 +530,104 @@ const LOG_FIELD_KEYS = new Set([
   "Overtime",
 ]);
 
+/** Where an edit puts a logged line's start, end and pauses (epoch seconds). */
+interface EditTiming {
+  /** The line's own start, as read. */
+  start: number;
+  newStart: number;
+  /** null: the line's end or pauses can't be read, and the edit leaves them
+   *  as written (so what they are is not known here). */
+  end: number | null;
+  pauses: [number, number][] | null;
+  minutes: number;
+  minutesChanged: boolean;
+  timingChanged: boolean;
+}
+
+/**
+ * The timing editedLine writes for `form`, and the dialog's end time reads
+ * (formEndText): one reckoning, so the two can't disagree. Null when the
+ * timing changed on a line whose end or pauses can't be read — a line not
+ * safe to move.
+ */
+function editTiming(line: LoggedLine, initial: SessionForm, form: SessionForm): EditTiming | null {
+  const minutesTyped = form.minutes.trim() !== initial.minutes.trim();
+  const times = lineTimes(line.parsed);
+  const start = times?.start ?? line.start ?? 0;
+  // Both read against the line's own start, so a start in a repeated hour
+  // moves by what the form says, not by an hour more (formStartNear).
+  const written = readLogTime(line.parsed.values.get("Start") ?? "");
+  const delta =
+    (formStartNear(form, start, written) ?? 0) - (formStartNear(initial, start, written) ?? 0);
+  const minutes = formMinutes(form) ?? MIN_SESSION_MINUTES;
+  // "026" for "26" is not a new length.
+  const minutesChanged = minutesTyped && minutes !== formMinutes(initial);
+  const timingChanged = delta !== 0 || minutesChanged;
+
+  let end = times?.end ?? null;
+  let pauses = times?.pauses ?? null;
+  if (minutesChanged) {
+    end = start + delta + minutes * 60;
+    pauses = [];
+  } else if (end === null || pauses === null) {
+    // Moving a session needs its end and its pauses; a line that has them in
+    // no readable form keeps its timing as written, or is not touched.
+    if (timingChanged) return null;
+    end = null;
+    pauses = null;
+  } else {
+    end += delta;
+    pauses = pauses.map(([a, b]): [number, number] => [a + delta, b + delta]);
+  }
+  return {
+    start,
+    newStart: start + delta,
+    end,
+    pauses,
+    minutes,
+    minutesChanged,
+    timingChanged,
+  };
+}
+
+/**
+ * The session dialog's "Ends 10:25" line (0.7.3), or null when the values
+ * give no end: a date, time or length the save would refuse, or (`edit`, a
+ * logged line) an end the line does not say in a readable form. Read by the
+ * same rules that write the line — sessionFromForm's for a new session,
+ * editTiming for a logged one, its kept pauses included — so it shows the End
+ * the save would write. "(+1 day)" counts from the day the session starts.
+ * Shown, never stored: the clock as the app's language writes it.
+ */
+export function formEndText(
+  form: SessionForm,
+  toMoment: ToMoment,
+  edit?: { line: LoggedLine; initial: SessionForm }
+): string | null {
+  let start: number;
+  let end: number;
+  if (edit === undefined) {
+    if (timingProblem(form) !== null) return null;
+    start = formStart(form) ?? 0;
+    end = start + (formMinutes(form) ?? MIN_SESSION_MINUTES) * 60;
+  } else {
+    const minutesTyped = form.minutes.trim() !== edit.initial.minutes.trim();
+    if (timingProblem(form, minutesTyped) !== null) return null;
+    const timing = editTiming(edit.line, edit.initial, form);
+    if (timing === null || timing.end === null) return null;
+    start = timing.newStart;
+    end = timing.end;
+  }
+  const at = toMoment(end * 1000);
+  const days = at
+    .clone()
+    .startOf("day")
+    .diff(toMoment(start * 1000).startOf("day"), "days");
+  const time = at.format("LT");
+  if (days <= 0) return `Ends ${time}`;
+  return `Ends ${time} (${days === 1 ? "+1 day" : `+${String(days)} days`})`;
+}
+
 export type EditResult =
   | { kind: "ok"; text: string }
   | { kind: "unchanged" }
@@ -619,36 +717,13 @@ export function editedLine(
   if (note?.cut) return { kind: "error", message: FORM_NOTE_LONG_MESSAGE };
   const original = line.parsed.values;
 
-  const times = lineTimes(line.parsed);
-  const start = times?.start ?? line.start ?? 0;
-  // Both read against the line's own start, so a start in a repeated hour
-  // moves by what the form says, not by an hour more (formStartNear).
-  const written = readLogTime(original.get("Start") ?? "");
-  const delta =
-    (formStartNear(form, start, written) ?? 0) - (formStartNear(initial, start, written) ?? 0);
-  const minutes = formMinutes(form) ?? MIN_SESSION_MINUTES;
-  // "026" for "26" is not a new length.
-  const minutesChanged = minutesTyped && minutes !== formMinutes(initial);
-  const timingChanged = delta !== 0 || minutesChanged;
+  const timing = editTiming(line, initial, form);
+  if (timing === null) return { kind: "error", message: FORM_UNSAFE_MESSAGE };
+  const { start, newStart, minutes, minutesChanged, timingChanged } = timing;
+  const end = timing.end ?? start;
+  const pauses = timing.pauses ?? [];
   const kindChanged = form.kind !== initial.kind;
   const taskChanged = !sameTask(form.task, initial.task);
-
-  let end = times?.end ?? null;
-  let pauses = times?.pauses ?? null;
-  if (minutesChanged) {
-    end = start + delta + minutes * 60;
-    pauses = [];
-  } else if (end === null || pauses === null) {
-    // Moving a session needs its end and its pauses; a line that has them in
-    // no readable form keeps its timing as written, or is not touched.
-    if (timingChanged) return { kind: "error", message: FORM_UNSAFE_MESSAGE };
-    end = start;
-    pauses = [];
-  } else {
-    end += delta;
-    pauses = pauses.map(([a, b]) => [a + delta, b + delta]);
-  }
-  const newStart = start + delta;
   if (timingChanged) {
     if (end * 1000 > context.nowMs) return { kind: "error", message: FORM_FUTURE_MESSAGE };
     const dayOf = (seconds: number) =>

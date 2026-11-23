@@ -52,7 +52,14 @@ export interface SessionFormOptions {
   check: (form: SessionForm) => string | null;
   /** One plain line in place of the focus note box, for a focus that can't take a note. */
   noteHint?: string;
+  /** "Ends 10:25" for these values, or null to show nothing (logEditor's formEndText). */
+  endText?: (form: SessionForm) => string | null;
 }
+
+/** The Status row's one rule. */
+export const SKIPPED_STATUS_DESC = "A skipped focus doesn't count toward the daily goal.";
+/** Under the date, start and minutes: what the minutes count. */
+export const ACTIVE_MINUTES_RULE = "Active minutes leave out pauses.";
 
 export type SessionFormAnswer = { action: "save"; form: SessionForm } | { action: "delete" } | null;
 
@@ -74,6 +81,10 @@ class SessionFormModal extends Modal {
   private problemEl: HTMLElement | null = null;
   /** The focus note box and its hint: only a focus has either. */
   private readonly noteParts: HTMLElement[] = [];
+  /** The rows only a focus has (syncKind). */
+  private taskRow: Setting | null = null;
+  private statusRow: Setting | null = null;
+  private endEl: HTMLElement | null = null;
 
   constructor(
     app: App,
@@ -94,62 +105,30 @@ class SessionFormModal extends Modal {
       for (const option of SESSION_KIND_OPTIONS) dropdown.addOption(option.value, option.label);
       dropdown.setValue(form.kind).onChange((value) => {
         form.kind = value as SessionKind;
-        this.syncNoteParts();
+        this.syncKind();
       });
     });
-    new Setting(this.contentEl)
-      .setName("Task")
-      .setDesc("Breaks are logged without one.")
-      .addButton((button) => {
-        button.setButtonText(sessionTaskLabel(form.task)).onClick(() => {
-          void this.options
-            .tasks()
-            // A note that cannot be read leaves the list short, not the dialog stuck.
-            .catch((e: unknown) => {
-              logger.warn("Could not list the tasks for the session dialog", e);
-              return [];
-            })
-            .then((tasks) => {
-              new SessionTaskModal(this.app, tasks, (task) => {
-                form.task = task;
-                button.setButtonText(sessionTaskLabel(task));
-              }).open();
-            });
-        });
+    this.taskRow = new Setting(this.contentEl).setName("Task").addButton((button) => {
+      button.setButtonText(sessionTaskLabel(form.task)).onClick(() => {
+        void this.options
+          .tasks()
+          // A note that cannot be read leaves the list short, not the dialog stuck.
+          .catch((e: unknown) => {
+            logger.warn("Could not list the tasks for the session dialog", e);
+            return [];
+          })
+          .then((tasks) => {
+            new SessionTaskModal(this.app, tasks, (task) => {
+              form.task = task;
+              button.setButtonText(sessionTaskLabel(task));
+            }).open();
+          });
       });
-    new Setting(this.contentEl)
-      .setName("Date")
-      .setDesc("The day the session started.")
-      .addText((text) =>
-        text
-          .setPlaceholder("2026-10-02")
-          .setValue(form.date)
-          .onChange((value) => {
-            form.date = value;
-          })
-      );
-    new Setting(this.contentEl)
-      .setName("Start time")
-      .setDesc("24-hour clock.")
-      .addText((text) =>
-        text
-          .setPlaceholder("09:30")
-          .setValue(form.time)
-          .onChange((value) => {
-            form.time = value;
-          })
-      );
-    new Setting(this.contentEl)
-      .setName("Active minutes")
-      .setDesc("The time spent, not counting pauses.")
-      .addText((text) =>
-        text.setValue(form.minutes).onChange((value) => {
-          form.minutes = value;
-        })
-      );
-    new Setting(this.contentEl)
+    });
+    this.buildTimes();
+    this.statusRow = new Setting(this.contentEl)
       .setName("Status")
-      .setDesc("A skipped focus doesn't count toward the daily goal. Breaks have none.")
+      .setDesc(SKIPPED_STATUS_DESC)
       .addDropdown((dropdown) => {
         for (const option of SESSION_STATUS_OPTIONS) dropdown.addOption(option.value, option.label);
         dropdown.setValue(form.status).onChange((value) => {
@@ -159,15 +138,14 @@ class SessionFormModal extends Modal {
 
     if (form.note !== undefined) this.buildNoteBox(form.note);
     if (this.options.noteHint !== undefined) this.buildNoteHint(this.options.noteHint);
-    this.syncNoteParts();
+    this.syncKind();
 
     this.problemEl = this.contentEl.createDiv("gp-setting-note");
-    const buttons = new Setting(this.contentEl).addButton((button) =>
-      button.setButtonText("Cancel").onClick(() => {
-        this.close();
-      })
-    );
+    // Delete first, on its own side (styles.css pushes the rest to the right).
+    const buttons = new Setting(this.contentEl);
+    buttons.settingEl.addClass("gp-session-buttons");
     if (this.options.canDelete) {
+      buttons.settingEl.addClass("gp-session-has-delete");
       buttons.addButton((button) => {
         button.setButtonText("Delete").onClick(() => {
           this.answer = { action: "delete" };
@@ -177,6 +155,11 @@ class SessionFormModal extends Modal {
       });
     }
     buttons.addButton((button) =>
+      button.setButtonText("Cancel").onClick(() => {
+        this.close();
+      })
+    );
+    buttons.addButton((button) =>
       button
         .setButtonText(this.options.submitText)
         .setCta()
@@ -184,6 +167,70 @@ class SessionFormModal extends Modal {
           this.submit();
         })
     );
+  }
+
+  /**
+   * Date, start and active minutes on one line (a phone stacks them), each
+   * with its label above, and the end the values give under them. The date
+   * and time boxes are the system's pickers: their values are what the form
+   * held as typed text — a date box's value is always YYYY-MM-DD in 0-9, and
+   * a time box with no `step` gives HH:MM on a 24-hour clock whatever clock
+   * it shows — so logEditor gets the same strings as before. A logged line's
+   * seconds are never in the form: a move is the difference between the
+   * time the dialog opened with and the time saved (editedLine), so an
+   * untouched start is copied as written, seconds and all.
+   */
+  private buildTimes(): void {
+    const form = this.form;
+    const row = this.contentEl.createDiv("gp-session-times");
+    const field = (label: string, attr: Record<string, string>, value: string) => {
+      const wrap = row.createEl("label", { cls: "gp-session-field" });
+      wrap.createSpan({ cls: "gp-session-field-label", text: label });
+      const input = wrap.createEl("input", { cls: "gp-session-input", attr });
+      input.value = value;
+      return input;
+    };
+    const date = field("Date", { type: "date" }, form.date);
+    const time = field("Start", { type: "time" }, form.time);
+    const minutes = field(
+      "Active minutes",
+      { type: "text", inputmode: "numeric", autocomplete: "off" },
+      form.minutes
+    );
+    const note = this.contentEl.createDiv("gp-session-times-note");
+    const end = note.createSpan({ cls: "gp-session-end", attr: { "aria-live": "polite" } });
+    note.createSpan({ cls: "gp-session-rule", text: ACTIVE_MINUTES_RULE });
+    this.endEl = end;
+
+    const listen = (input: HTMLElement, set: (value: string) => void) => {
+      input.addEventListener("input", () => {
+        set((input as HTMLInputElement).value);
+        this.syncEnd();
+      });
+    };
+    listen(date, (value) => (form.date = value));
+    listen(time, (value) => (form.time = value));
+    listen(minutes, (value) => (form.minutes = value));
+    this.syncEnd();
+  }
+
+  /** "Ends 10:25" from the values as they stand, or nothing (options.endText). */
+  private syncEnd(): void {
+    let text: string | null = null;
+    try {
+      text = this.options.endText?.(this.form) ?? null;
+    } catch (e: unknown) {
+      logger.warn("Could not work out the session's end", e);
+    }
+    this.endEl?.setText(text ?? "");
+  }
+
+  /** A break has no task and no status: those rows, and the note, hide. */
+  private syncKind(): void {
+    const focus = this.form.kind === "focus";
+    this.taskRow?.settingEl.toggleClass("gp-hidden", !focus);
+    this.statusRow?.settingEl.toggleClass("gp-hidden", !focus);
+    for (const part of this.noteParts) part.toggleClass("gp-hidden", !focus);
   }
 
   /** The Save button, and Mod+Enter in the note box. */
@@ -266,10 +313,6 @@ class SessionFormModal extends Modal {
     const part = this.contentEl.createDiv("gp-note gp-note-in-modal gp-fix-note");
     this.noteParts.push(part);
     return part;
-  }
-
-  private syncNoteParts(): void {
-    for (const part of this.noteParts) part.toggleClass("gp-hidden", this.form.kind !== "focus");
   }
 
   override onClose(): void {

@@ -204,7 +204,13 @@ export class Menu {
     Menu.last = this;
     return this;
   }
+  /** onHide's callbacks, run by hide() as Obsidian's menu runs them when it closes. */
+  readonly hideCallbacks: (() => unknown)[] = [];
+  onHide(callback: () => unknown): void {
+    this.hideCallbacks.push(callback);
+  }
   hide(): this {
+    for (const callback of this.hideCallbacks) callback();
     return this;
   }
 }

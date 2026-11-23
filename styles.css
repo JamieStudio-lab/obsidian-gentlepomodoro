@@ -4345,6 +4345,113 @@ body {
   border-radius: 0;
 }
 
+/* --- The session dialog's own layout (0.7.3; SessionFormModal) ---
+   Date, start and active minutes share one line, each with its label
+   above, so the dialog reads as a form rather than a settings page; a phone
+   stacks them. The line under them says where the session ends and what the
+   minutes count. The hairline and 12px around it match the Setting rows
+   above and below it. */
+.gp-session-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gp-space-5);
+  padding-top: var(--gp-space-5);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.gp-session-field {
+  display: flex;
+  flex: 1 1 7em;
+  flex-direction: column;
+  gap: var(--gp-space-2);
+  min-width: 0;
+}
+
+/* The date picker needs the most room for its text and its icon. */
+.gp-session-field:first-child {
+  flex-basis: 9em;
+}
+
+.gp-session-field-label {
+  font-size: var(--font-ui-small);
+  color: var(--text-normal);
+}
+
+/* One height for the three boxes: app.css sizes a date box and a text box
+   differently. */
+.gp-session-field > .gp-session-input {
+  width: 100%;
+  min-width: 0;
+  height: var(--input-height);
+}
+
+/* app.css styles date and text boxes but not a time box, which then drew
+   the browser's own monospace box. The same look as its neighbours, rule
+   for rule (app.css 1.15, input[type=date]). */
+.gp-session-field > input.gp-session-input[type="time"] {
+  padding: var(--input-padding);
+  border: var(--input-border-width) solid var(--background-modifier-border);
+  border-radius: var(--input-radius);
+  outline: none;
+  background: var(--background-modifier-form-field);
+  color: var(--text-normal);
+  font-family: inherit;
+  font-size: var(--font-ui-small);
+}
+
+.gp-session-field > input.gp-session-input[type="time"]:focus,
+.gp-session-field > input.gp-session-input[type="time"]:focus-visible {
+  border-color: var(--background-modifier-border-focus);
+  box-shadow: 0 0 0 var(--input-border-width-focus) var(--background-modifier-border-focus);
+}
+
+.gp-session-field > input.gp-session-input[type="time"]::-webkit-calendar-picker-indicator {
+  opacity: 0.5;
+}
+
+.gp-session-times-note {
+  padding: var(--gp-space-3) 0 var(--gp-space-5);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.35;
+}
+
+/* "Ends 10:25 · Active minutes …": the dot only when there is an end. */
+.gp-session-end:not(:empty) + .gp-session-rule::before {
+  content: " · ";
+}
+
+body.is-phone .gp-session-times {
+  flex-direction: column;
+}
+
+/* Stacked, a field is as tall as its label and box: the 7em basis above is
+   a width, and in a column it would be a height. */
+body.is-phone .gp-session-field {
+  flex: 0 0 auto;
+}
+
+/* A break's Task and Status rows (syncKind). Three classes, over the
+   .setting-item display app.css gives them. */
+.modal.gp-session-modal .gp-hidden {
+  display: none;
+}
+
+/* The buttons: Delete alone at the left, Cancel and Save at the right. The
+   row has no name, so its empty info column goes and the buttons get the
+   width. */
+.gp-session-buttons > .setting-item-info {
+  display: none;
+}
+
+.gp-session-buttons > .setting-item-control {
+  flex: 1 1 auto;
+}
+
+.gp-session-buttons.gp-session-has-delete > .setting-item-control > button:first-child {
+  margin-inline-end: auto;
+}
+
 /* Hidden parts, and the section itself, in the panel AND in the dialog,
    which has no .gp-root ancestor for .gp-root .gp-hidden. Last in the
    section, after every rule that gives a card part a display. */
@@ -4887,7 +4994,8 @@ body:not(.is-mobile) .modal.gp-confirm-modal > .modal-close-button {
    gp-hidden, so `.gp-review .gp-hidden` (0,2,0) always hides it. A button
    that cannot act is [aria-disabled="true"], never :disabled.
 
-   Nothing here transitions or animates but the added row's tint: the moves
+   Nothing here transitions or animates but the added row's tint and the
+   row's quiet controls fading in (both off under reduced motion): the moves
    are reviewMotion.ts's (the Web Animations API, no fill), which checks
    reduced motion itself. The editor is the focus note card's own look
    (.gp-note, its faces, box and buttons), framed for a row.
@@ -4913,6 +5021,33 @@ body:not(.is-mobile) .modal.gp-review-modal {
    height eases between days; a row or the editor folds). */
 .gp-review .gp-review-moving {
   overflow: hidden;
+}
+
+/* The date bar, its calendar and the summary stay at the top while the rows
+   scroll, and the footer at the bottom: sticky, against whichever box of the
+   dialog scrolls (the .modal on the desktop), on the dialog's own ground so
+   the rows pass under them. The calendar hangs from this block (a sticky box
+   is its containing block), so it opens under the date wherever the rows
+   are. Above the rows and the footer, so the calendar covers both.
+   Chromium sticks a box inside the scroller's padding (16px, --size-4-4, on
+   the desktop's .modal and the phone's .modal-content alike), and the rows
+   showed through that strip; the negative offsets stick both blocks to the
+   scroller's very edge instead. The top block reaches 6px up into the 11px
+   under the title (its padding and a matching negative margin), so it keeps
+   a little room above the bar once stuck; the footer's padding fills the
+   strip below it and its margin gives that back at the end. */
+.gp-review-top {
+  position: sticky;
+  top: calc(-1 * var(--size-4-4, var(--gp-space-7)));
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gp-space-5);
+  margin-top: calc(-1 * var(--gp-space-3));
+  padding-top: var(--gp-space-3);
+  padding-bottom: var(--gp-space-3);
+  border-bottom: 1px solid var(--background-modifier-border);
+  background-color: var(--modal-background);
 }
 
 /* --- The date bar --- */
@@ -5075,7 +5210,8 @@ body:not(.is-mobile) .modal.gp-review-modal {
    its var()s where it is declared, so on .gp-review it would read none. */
 .gp-review-cal-day,
 .gp-review-cal-legend-ring,
-.gp-review-cal-mini-bar {
+.gp-review-cal-mini-bar,
+.gp-review-meter-wrap {
   --gp-review-ring-ink: color-mix(
     in oklch,
     var(--gp-review-ring-start),
@@ -5367,10 +5503,17 @@ body:not(.is-mobile) .modal.gp-review-modal {
   font-variant-numeric: tabular-nums;
 }
 
-/* A <progress>, so the fill needs no style from the script. */
+/* The meter beside the words, in the calendar rings' colour: the wrapper
+   carries --gp-review-progress (its ink is declared with the rings'), and the
+   <progress> inside reads it, so the fill needs no style from the script. */
+.gp-review-meter-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
 .gp-review-meter {
   appearance: none;
-  width: 96px;
+  width: 72px;
   height: 5px;
   border: none;
   border-radius: var(--gp-radius-pill);
@@ -5383,14 +5526,19 @@ body:not(.is-mobile) .modal.gp-review-modal {
 }
 
 .gp-review-meter::-webkit-progress-value {
-  background-color: var(--interactive-accent);
+  border-radius: var(--gp-radius-pill);
+  background-color: var(--gp-review-ring-ink, var(--interactive-accent));
 }
 
 .gp-review-meter::-moz-progress-bar {
-  background-color: var(--interactive-accent);
+  border-radius: var(--gp-radius-pill);
+  background-color: var(--gp-review-ring-ink, var(--interactive-accent));
 }
 
 .gp-review .gp-review-summary-row button.gp-review-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gp-space-2);
   height: auto;
   padding: var(--gp-space-2) var(--gp-space-5);
   border: none;
@@ -5402,10 +5550,34 @@ body:not(.is-mobile) .modal.gp-review-modal {
   cursor: pointer;
 }
 
+/* On, it reads as a filter that is set: a tint of the accent, an accent rim
+   and accent words, and the check (reviewModal.ts shows it only then). */
 .gp-review .gp-review-summary-row button.gp-review-chip[aria-pressed="true"] {
-  background-color: var(--interactive-accent);
-  box-shadow: none;
-  color: var(--text-on-accent);
+  background-color: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--interactive-accent) 55%, transparent);
+  color: var(--text-accent);
+}
+
+.gp-review .gp-review-summary-row button.gp-review-chip:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.gp-review .gp-review-summary-row button.gp-review-chip[aria-pressed="true"]:hover {
+  background-color: color-mix(in srgb, var(--interactive-accent) 24%, transparent);
+}
+
+.gp-review-chip-check {
+  line-height: 0;
+}
+
+/* A flex item: the WebKit sliver floor (DESIGN.md entry 6.1). */
+.gp-review-chip-check svg {
+  width: 12px;
+  height: 12px;
+  min-width: 12px;
+  min-height: 12px;
+  flex-shrink: 0;
+  stroke-width: 3px;
 }
 
 /* --- The rows: time and length, then the task and its note, then ⋯ --- */
@@ -5418,9 +5590,13 @@ body:not(.is-mobile) .modal.gp-review-modal {
    off; while it is open the rows' frame keeps room for it. 256px is the
    frame space a six-week month of rings with the calendar's footer needs,
    measured in the desktop layout (250px) and the phone one (240px), and a
-   little more; the month view is shorter. */
-.gp-review-popover:not(.gp-hidden) ~ .gp-review-frame {
-  min-height: 256px;
+   little more; the month view is shorter. 280px since the pinned top block
+   (0.7.3 polish): its rule and padding put the calendar 24px further down
+   the frame, and at 256px it hung over the footer's "Add a session".
+   reviewModal.ts sets is-calendar-open while the calendar shows (no :has(),
+   DESIGN.md). */
+.gp-review.is-calendar-open .gp-review-frame {
+  min-height: 280px;
 }
 
 .gp-review-list {
@@ -5451,12 +5627,23 @@ body:not(.is-mobile) .modal.gp-review-modal {
   background-color: transparent;
 }
 
-/* A break is lighter: one muted line. */
+/* A break is lighter: one thin muted line, "Short break · 5m", its ⋯ pulled
+   in so it does not hold the row open. */
 .gp-review-row.is-break {
-  padding-block: var(--gp-space-2);
+  align-items: center;
+  padding-block: var(--gp-space-1);
   font-size: var(--gp-text-caption);
 }
 
+.gp-review .gp-review-row.is-break button.gp-review-more {
+  margin-block: calc(-1 * var(--gp-space-2));
+}
+
+.gp-review-row.is-break .gp-review-time {
+  padding-top: 0;
+}
+
+/* The time: the range in tabular figures, the length under it smaller. */
 .gp-review-time {
   display: flex;
   flex-direction: column;
@@ -5466,6 +5653,41 @@ body:not(.is-mobile) .modal.gp-review-modal {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.gp-review-duration {
+  font-size: var(--gp-text-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The row's quiet controls (⋯, the pencil, "Add a note"): faded out until the
+   row is hovered or holds the focus, shown while its editor or its menu is
+   open (is-editing, is-menu-open), and always on touch (Mobile & touch, and
+   a pointer that cannot hover, below). Opacity only, so nothing moves and
+   they stay in the tab order — a focused one shows its row's. */
+.gp-review .gp-review-row .gp-review-quiet {
+  opacity: 0;
+  transition: opacity var(--gp-dur-fast) ease;
+}
+
+.gp-review .gp-review-row:hover .gp-review-quiet,
+.gp-review .gp-review-row:focus-within .gp-review-quiet,
+.gp-review .gp-review-row.is-editing .gp-review-quiet,
+.gp-review .gp-review-row.is-menu-open .gp-review-quiet {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .gp-review .gp-review-list .gp-review-row .gp-review-quiet {
+    opacity: 1;
+  }
+}
+
+/* The same selector as the rule it stops (DESIGN.md entry 4). */
+@media (prefers-reduced-motion: reduce) {
+  .gp-review .gp-review-row .gp-review-quiet {
+    transition: none;
+  }
 }
 
 .gp-review-body {
@@ -5506,17 +5728,68 @@ body:not(.is-mobile) .modal.gp-review-modal {
   font-size: var(--gp-text-micro);
 }
 
+/* A finding: the warning colour on its icon, the words in muted ink (plain
+   words for a Total, Check log's own for the rest), and Fix after them. */
 .gp-review-warning {
   display: flex;
   align-items: flex-start;
   gap: var(--gp-space-3);
   font-size: var(--gp-text-caption);
-  color: var(--text-warning);
+  color: var(--text-muted);
 }
 
 .gp-review-warning-icon {
   display: inline-flex;
   padding-top: var(--gp-space-1);
+  color: var(--text-warning);
+}
+
+.gp-review-warning-text {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.gp-review .gp-review-warning button.gp-review-fix {
+  flex: none;
+  height: auto;
+  padding: 0 var(--gp-space-2);
+  border: none;
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--text-accent);
+  font-size: var(--gp-text-caption);
+  font-weight: var(--gp-weight-medium);
+  cursor: pointer;
+}
+
+.gp-review .gp-review-warning button.gp-review-fix:hover {
+  text-decoration: underline;
+}
+
+/* Why a row can't hold a note: a small ⓘ after the name. Its title is the
+   reason (a native tooltip); Obsidian's own tooltip would show the
+   aria-label, "Why no note?", over it, so that one is switched off. */
+.gp-review .gp-review-head button.gp-review-hint-btn {
+  align-self: center;
+  width: auto;
+  height: auto;
+  padding: var(--gp-space-1);
+  color: var(--text-faint);
+  --no-tooltip: true;
+}
+
+.gp-review .gp-review-head button.gp-review-hint-btn:hover,
+.gp-review .gp-review-head button.gp-review-hint-btn[aria-expanded="true"] {
+  color: var(--text-muted);
+}
+
+/* A flex item: the WebKit sliver floor (DESIGN.md entry 6.1). */
+.gp-review .gp-review-head button.gp-review-hint-btn svg {
+  width: 14px;
+  height: 14px;
+  min-width: 14px;
+  min-height: 14px;
+  flex-shrink: 0;
 }
 
 .gp-review-warning-icon svg {
@@ -5637,10 +5910,61 @@ body:not(.is-mobile) .modal.gp-review-modal {
    Three classes, so it out-ranks .gp-note.gp-note-in-modal (DESIGN.md
    entry 2). --- */
 .gp-note.gp-note-in-modal.gp-review-editor {
-  gap: var(--gp-space-5);
-  padding: var(--gp-space-5);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--gp-radius-md);
+  gap: var(--gp-space-4);
+  padding: var(--gp-space-2) 0 0;
+  border: none;
+  border-radius: 0;
+}
+
+/* Its faces as the "Last time" line's round chip (32px, 36px on touch):
+   one neutral for every face, the chosen one the card's accent fill. */
+.gp-note.gp-review-editor .gp-note-faces {
+  grid-template-columns: repeat(3, auto);
+  justify-content: start;
+  gap: var(--gp-space-3);
+}
+
+.gp-note.gp-review-editor .gp-note-faces button.gp-note-face {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  border-radius: var(--gp-radius-pill);
+  background-color: var(--background-modifier-hover);
+  box-shadow: none;
+}
+
+.gp-note.gp-review-editor .gp-note-faces button.gp-note-face:hover {
+  background-color: color-mix(in srgb, var(--text-normal) 12%, transparent);
+}
+
+.gp-note.gp-review-editor .gp-note-faces button.gp-note-face[aria-pressed="true"] {
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.gp-note.gp-review-editor .gp-note-faces button.gp-note-face[aria-pressed="true"]:hover {
+  background-color: var(--interactive-accent-hover);
+}
+
+.gp-note.gp-review-editor .gp-note-faces button.gp-note-face svg {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  flex-shrink: 0;
+}
+
+/* Cancel and Save at the right, one size, not the card's full-width pair.
+   Still the card's grid (no display here: DESIGN.md, the card's hidden rule
+   must come after every display a card part is given). */
+.gp-note.gp-review-editor .gp-note-actions {
+  grid-template-columns: repeat(2, auto);
+  justify-content: end;
+  gap: var(--gp-space-3);
+}
+
+.gp-note.gp-review-editor .gp-note-actions button.gp-note-btn {
+  min-width: 84px;
 }
 
 .gp-review-editor-message {
@@ -5660,7 +5984,13 @@ body:not(.is-mobile) .modal.gp-review-modal {
 }
 
 /* --- The footer --- */
+/* Sticky at the bottom (see .gp-review-top), on the dialog's own ground. */
 .gp-review-footer {
+  position: sticky;
+  bottom: calc(-1 * var(--size-4-4, var(--gp-space-7)));
+  margin-bottom: calc(-1 * var(--size-4-4, var(--gp-space-7)));
+  padding-bottom: var(--size-4-4, var(--gp-space-7));
+  z-index: 1;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -5668,6 +5998,7 @@ body:not(.is-mobile) .modal.gp-review-modal {
   gap: var(--gp-space-4) var(--gp-space-5);
   padding-top: var(--gp-space-5);
   border-top: 1px solid var(--background-modifier-border);
+  background-color: var(--modal-background);
 }
 
 .gp-review .gp-review-footer button.gp-review-add {
@@ -5721,6 +6052,7 @@ body:not(.is-mobile) .modal.gp-review-modal {
 .gp-review .gp-review-cal-footer button.gp-review-cal-today:focus-visible,
 .gp-review .gp-review-summary-row button.gp-review-chip:focus-visible,
 .gp-review .gp-review-note button.gp-review-add-note:focus-visible,
+.gp-review .gp-review-warning button.gp-review-fix:focus-visible,
 .gp-review .gp-review-footer button.gp-review-open-log:focus-visible {
   outline: var(--gp-focus-ring-width) solid var(--gp-focus-ring-color);
   outline-offset: var(--gp-focus-ring-offset);
@@ -5964,6 +6296,15 @@ body.is-mobile .gp-review-time {
   gap: var(--gp-space-4);
 }
 
+/* A break stays one line on a phone too: its range, "Short break · 5m", ⋯. */
+body.is-mobile .gp-review-row.is-break {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+body.is-mobile .gp-review-row.is-break .gp-review-time {
+  grid-column: auto;
+}
+
 body.is-mobile .gp-review,
 body.is-tablet .gp-review {
   --gp-review-cell: 40px;
@@ -5976,6 +6317,33 @@ body.is-tablet .gp-review button.clickable-icon {
   min-width: 36px;
   min-height: 36px;
   justify-content: center;
+}
+
+/* Touch: the row's quiet controls always shown (no hover to find them), the
+   note editor's faces 36px and its buttons a finger high, not 50px. */
+body.is-mobile .gp-review .gp-review-row .gp-review-quiet,
+body.is-tablet .gp-review .gp-review-row .gp-review-quiet {
+  opacity: 1;
+}
+
+body.is-mobile .gp-note.gp-review-editor .gp-note-faces button.gp-note-face,
+body.is-tablet .gp-note.gp-review-editor .gp-note-faces button.gp-note-face {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+}
+
+body.is-mobile .gp-note.gp-review-editor .gp-note-faces button.gp-note-face svg.svg-icon,
+body.is-tablet .gp-note.gp-review-editor .gp-note-faces button.gp-note-face svg.svg-icon {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  min-height: 20px;
+}
+
+body.is-mobile .gp-note.gp-review-editor .gp-note-actions button.gp-note-btn,
+body.is-tablet .gp-note.gp-review-editor .gp-note-actions button.gp-note-btn {
+  height: 40px;
 }
 
 body.is-mobile .gp-review .gp-review-summary-row button.gp-review-chip,

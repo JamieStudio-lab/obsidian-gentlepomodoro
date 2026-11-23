@@ -11,6 +11,7 @@ import { parseFocusTotalSeconds } from "../logLine";
 import {
   BREAK_LABELS,
   addMonths,
+  breakLineText,
   dayGoalMinutes,
   dayMark,
   dayMarkTitle,
@@ -29,6 +30,7 @@ import {
   reviewDay,
   shortDuration,
   summaryText,
+  totalMismatchText,
   weekdayOrder,
   yearChoices,
   yearsWithLogs,
@@ -357,13 +359,65 @@ describe("reviewDay", () => {
       goalMinutes: null,
     }).rows;
     rows.forEach((row) => {
-      expect(row.warnings).toEqual(
-        found.filter((a) => a.line === row.line.index + 1).map((a) => a.detail)
-      );
+      const mine = found.filter((a) => a.line === row.line.index + 1);
+      expect(row.warnings.map((w) => w.kind)).toEqual(mine.map((a) => a.kind));
+      // Every finding but a measurable Total keeps Check log's own words.
+      row.warnings.forEach((w, i) => {
+        if (w.kind !== "total") expect(w.text).toBe(mine[i].detail);
+        expect(w.fix).toBe(w.kind === "total");
+      });
     });
     expect(rows[0].warnings).toEqual([]);
-    expect(rows[1].warnings.length).toBeGreaterThan(0);
-    expect(rows[2].warnings.some((w) => w.includes("before the session"))).toBe(true);
+    // BAD: Total 9999 s over a 25-minute span, said plainly, with Fix.
+    const total = rows[1].warnings.find((w) => w.kind === "total");
+    expect(total).toEqual({
+      kind: "total",
+      text: "Logged 2h 46m, but the times add up to 25m.",
+      fix: true,
+    });
+    // Check log's own wording is untouched.
+    expect(found.find((a) => a.kind === "total")?.detail).toBe(
+      "Total is 9999 s, but End − Start − pauses is 1500 s."
+    );
+    expect(rows[2].warnings.some((w) => w.text.includes("before the session"))).toBe(true);
+    expect(rows[2].warnings.every((w) => !w.fix)).toBe(true);
+  });
+
+  it("measures a Total against its times less its pauses, and keeps Check's words when it can't", () => {
+    const paused = focus("09:00", "09:40", 600, ` ${tail("sf1b2c3d4e")}`).replace(
+      "[Pauses:: []]",
+      '[Pauses:: ["2026-10-02 09:10:00 - 2026-10-02 09:20:00"]]'
+    );
+    const content = `${paused}\n`;
+    const found = scanLogAnomalies([{ path: "d", content }]);
+    expect(found.map((a) => a.kind)).toEqual(["total"]);
+    const row = reviewDay({ content, date: "2026-10-02", noteEnabled: true, goalMinutes: null })
+      .rows[0];
+    // 40m span less a 10m pause is 30m.
+    expect(row.warnings[0].text).toBe("Logged 10m, but the times add up to 30m.");
+    // Pauses it cannot read: no numbers to say, so Check log's words, no Fix.
+    const unreadable = paused.replace("09:10:00 - ", "later - ");
+    const row2 = reviewDay({
+      content: `${unreadable}\n`,
+      date: "2026-10-02",
+      noteEnabled: true,
+      goalMinutes: null,
+      anomalies: [{ kind: "total", path: "d", line: 1, detail: "Check's words." }],
+    }).rows[0];
+    expect(row2.warnings).toEqual([{ kind: "total", text: "Check's words.", fix: false }]);
+  });
+
+  it("says a Total's two lengths to the minute, and to the second only when those match", () => {
+    expect(totalMismatchText(9000, 1500)).toBe("Logged 2h 30m, but the times add up to 25m.");
+    expect(totalMismatchText(1530, 1500)).toBe("Logged 25m 30s, but the times add up to 25m.");
+    expect(totalMismatchText(3600, 3605)).toBe("Logged 1h, but the times add up to 1h 5s.");
+  });
+
+  it("says a break in one line, its length after its kind", () => {
+    const rows = day(true).rows;
+    expect(breakLineText(rows[1])).toBe("Short break · 5m");
+    expect(breakLineText(rows[2])).toBe("Long break · 15m");
+    expect(breakLineText({ kindLabel: "Break", duration: "" })).toBe("Break");
   });
 
   it("sums the day as the goal meter does", () => {
@@ -374,9 +428,17 @@ describe("reviewDay", () => {
     expect(summary.sessions).toBe(5);
     expect(summary.breaks).toBe(3);
     expect(summary.notes).toBe(1);
-    expect(summary.text).toBe("1h 45m of 2h · 5 sessions · 1 note");
-    expect(day(true, null).summary.text).toBe("1h 45m focus · 5 sessions · 1 note");
-    expect(day(true, 0).summary.text).toBe("1h 45m focus · 5 sessions · 1 note");
+    expect(summary.text).toBe("1h 45m focused · goal 2h · 5 sessions · 1 note");
+    expect(day(true, 90).summary.text).toBe(
+      "1h 45m focused · goal 1h 30m met · 5 sessions · 1 note"
+    );
+    // Exactly at the goal is met.
+    expect(day(true, 105).summary.text).toBe(
+      "1h 45m focused · goal 1h 45m met · 5 sessions · 1 note"
+    );
+    expect(day(true, 106).summary.text).toBe("1h 45m focused · goal 1h 46m · 5 sessions · 1 note");
+    expect(day(true, null).summary.text).toBe("1h 45m focused · 5 sessions · 1 note");
+    expect(day(true, 0).summary.text).toBe("1h 45m focused · 5 sessions · 1 note");
     expect(goalFraction(day(true).summary)).toBe(0.875);
     expect(goalFraction({ focusSeconds: 9000, goalMinutes: 120 })).toBe(1);
     expect(goalFraction(day(true, null).summary)).toBeNull();
@@ -389,7 +451,7 @@ describe("reviewDay", () => {
     expect(shortDuration(59)).toBe("0m");
     expect(
       summaryText({ focusSeconds: 1500, goalMinutes: 90, sessions: 1, breaks: 0, notes: 2 })
-    ).toBe("25m of 1h 30m · 1 session · 2 notes");
+    ).toBe("25m focused · goal 1h 30m · 1 session · 2 notes");
     expect(emptyDayText("Fri, Oct 2, 2026", false)).toBe("No sessions logged on Fri, Oct 2, 2026.");
     expect(emptyDayText("Fri, Oct 2, 2026", true)).toBe(
       "No sessions with a note on Fri, Oct 2, 2026."

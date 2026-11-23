@@ -9,7 +9,12 @@
  * `YYYY-MM-DD` throughout (the log's own day keys); text that is only shown
  * is formatted by the caller in the app's language.
  */
-import { asciiLogFileName, scanLogAnomalies, type LogAnomaly } from "./logConvert";
+import {
+  asciiLogFileName,
+  scanLogAnomalies,
+  type LogAnomaly,
+  type LogAnomalyKind,
+} from "./logConvert";
 import {
   FORM_NOTE_EARLIER_PART_HINT,
   FORM_NOTE_OLD_LINE_HINT,
@@ -26,6 +31,7 @@ import {
   logSeconds,
   parseFocusTotalSeconds,
   parseNoteValue,
+  readLogPauses,
   readLogTime,
   type FocusNote,
 } from "./logLine";
@@ -80,6 +86,15 @@ export const BREAK_LABELS = {
   break: "Break",
 } as const;
 export const FOCUS_LABEL = "Focus";
+/** The info button beside a row that can't hold a note; its title is the reason. */
+export const NOTE_HINT_LABEL = "Why no note?";
+/** The text button on a row's Total warning: the same as ⋯ → Edit times or task. */
+export const FIX_LABEL = "Fix";
+export const FIX_TITLE = EDIT_TIMES_ITEM;
+/** The summary's words: "1h 20m focused · goal 3h met". */
+export const FOCUSED_WORD = "focused";
+export const GOAL_WORD = "goal";
+export const GOAL_MET_WORD = "met";
 
 export function emptyDayText(dayLabel: string, withNotes: boolean): string {
   return withNotes
@@ -296,8 +311,17 @@ export interface ReviewRow {
   canNote: boolean;
   /** The one-line reason it can't, under Fix's rule; null for none. */
   noteHint: string | null;
-  /** Check log's findings on this line, in its words. */
-  warnings: string[];
+  /** Check log's findings on this line: its words, or plainer ones for a Total that doesn't add up. */
+  warnings: ReviewWarning[];
+}
+
+/** One of Check log's findings, as a row shows it. */
+export interface ReviewWarning {
+  kind: LogAnomalyKind;
+  /** What the row says. Check log's own words, but for a Total it can measure. */
+  text: string;
+  /** Whether the row offers Fix (Edit times or task) beside it. */
+  fix: boolean;
 }
 
 export interface DaySummary {
@@ -328,15 +352,77 @@ export function shortDuration(seconds: number): string {
 
 const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
 
-/** "1h 40m of 2h · 4 sessions · 2 notes"; no goal part without a goal. */
+/**
+ * "5h focused · goal 3h met · 8 sessions · 4 notes", "1h 20m focused · goal 3h
+ * · …"; with no goal (null or 0), "1h 20m focused · …".
+ */
 export function summaryText(s: Omit<DaySummary, "text">): string {
-  const focus =
-    s.goalMinutes !== null && s.goalMinutes > 0
-      ? `${shortDuration(s.focusSeconds)} of ${shortDuration(s.goalMinutes * 60)}`
-      : `${shortDuration(s.focusSeconds)} focus`;
-  return [focus, plural(s.sessions, "session", "sessions"), plural(s.notes, "note", "notes")].join(
-    " · "
-  );
+  const parts = [`${shortDuration(s.focusSeconds)} ${FOCUSED_WORD}`];
+  if (s.goalMinutes !== null && s.goalMinutes > 0) {
+    const goal = `${GOAL_WORD} ${shortDuration(s.goalMinutes * 60)}`;
+    parts.push(s.focusSeconds >= s.goalMinutes * 60 ? `${goal} ${GOAL_MET_WORD}` : goal);
+  }
+  parts.push(plural(s.sessions, "session", "sessions"), plural(s.notes, "note", "notes"));
+  return parts.join(" · ");
+}
+
+/**
+ * A Total that doesn't add up, in plain words: "Logged 2h 30m, but the times
+ * add up to 25m." Both lengths to the minute; to the second when the minutes
+ * alone would read the same.
+ */
+export function totalMismatchText(logged: number, measured: number): string {
+  let a = shortDuration(logged);
+  let b = shortDuration(measured);
+  if (a === b) {
+    const exact = (n: number) => {
+      const secs = Math.max(0, Math.floor(n)) % 60;
+      return secs === 0 ? shortDuration(n) : `${shortDuration(n)} ${String(secs)}s`;
+    };
+    a = exact(logged);
+    b = exact(measured);
+  }
+  return `Logged ${a}, but the times add up to ${b}.`;
+}
+
+/**
+ * What a line's times add up to — End − Start − its pauses (a line with no
+ * Pauses field has none) — beside its Total; null when any of it can't be read.
+ */
+function totalAndMeasured(line: LoggedLine): { logged: number; measured: number } | null {
+  const logged = logSeconds(line.parsed, "Total");
+  const start = readLogTime(line.parsed.values.get("Start") ?? "");
+  const end = readLogTime(line.parsed.values.get("End") ?? "");
+  if (logged === null || start === null || end === null) return null;
+  const pausesText = line.parsed.values.get("Pauses");
+  const pauses = pausesText === undefined ? [] : readLogPauses(pausesText);
+  if (pauses === null) return null;
+  const measured = end - start - pauses.reduce((sum, [from, to]) => sum + (to - from), 0);
+  return measured < 0 ? null : { logged, measured };
+}
+
+/**
+ * Check log's findings as a row shows them: a Total that doesn't add up in
+ * plain words with Fix beside it, when its numbers can be read; every other
+ * finding (and a Total that can't be measured) in Check log's own words.
+ */
+export function rowWarning(anomaly: LogAnomaly, line: LoggedLine): ReviewWarning {
+  if (anomaly.kind === "total") {
+    const numbers = totalAndMeasured(line);
+    if (numbers !== null) {
+      return {
+        kind: anomaly.kind,
+        text: totalMismatchText(numbers.logged, numbers.measured),
+        fix: true,
+      };
+    }
+  }
+  return { kind: anomaly.kind, text: anomaly.detail, fix: false };
+}
+
+/** A break's one line: "Short break · 5m" (the kind alone when it has no length). */
+export function breakLineText(row: Pick<ReviewRow, "kindLabel" | "duration">): string {
+  return row.duration === "" ? row.kindLabel : `${row.kindLabel} · ${row.duration}`;
 }
 
 /** HH:mm of a written time, in 0-9; null when it is not one. */
@@ -417,7 +503,7 @@ export function reviewDay(input: {
       slot,
       canNote,
       noteHint,
-      warnings: anomalies.filter((a) => a.line === line.index + 1).map((a) => a.detail),
+      warnings: anomalies.filter((a) => a.line === line.index + 1).map((a) => rowWarning(a, line)),
     };
   });
   const counts = {

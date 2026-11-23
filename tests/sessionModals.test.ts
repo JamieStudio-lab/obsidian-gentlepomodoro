@@ -17,8 +17,23 @@ import {
   FOCUS_NOTE_TITLE,
   saveShortcutText,
 } from "../focusNoteCard";
-import { askSessionForm, type SessionFormOptions, type SessionTaskChoice } from "../sessionModals";
-import { loggedLines, type LoggedLine, type SessionForm, type SessionTask } from "../logEditor";
+import moment from "moment";
+import {
+  ACTIVE_MINUTES_RULE,
+  SKIPPED_STATUS_DESC,
+  askSessionForm,
+  type SessionFormOptions,
+  type SessionTaskChoice,
+} from "../sessionModals";
+import {
+  editedLine,
+  formFromLine,
+  loggedLines,
+  type SessionForm,
+  type SessionTask,
+} from "../logEditor";
+import { parseLogLine } from "../logLine";
+import type { MomentLike } from "../momentTypes";
 
 /**
  * The session dialog (0.6.9, C6), run on the recording mock: what it hands
@@ -65,7 +80,44 @@ function open(set: Partial<SessionFormOptions> = {}) {
   };
   const problem = () =>
     modal.contentEl.children.find((c) => c.classes.includes("gp-setting-note"))?.text;
-  return { options, answer, modal, rows, field, button, problem, settled: () => settled };
+  const part = (cls: string): ModalContent => {
+    const found = modal.contentEl.children.find((c) => c.classes.includes(cls));
+    if (!found) throw new Error(`no ${cls}`);
+    return found;
+  };
+  /** Date, Start and Active minutes: the three boxes on one line. */
+  const times = () => part("gp-session-times");
+  const inputs = () => times().elements.filter((el) => el.tag === "input");
+  const input = (label: "Date" | "Start" | "Active minutes"): StubEl =>
+    inputs()[["Date", "Start", "Active minutes"].indexOf(label)];
+  /** A value typed or picked: the box's value, then its input event. */
+  const type = (label: "Date" | "Start" | "Active minutes", value: string) => {
+    const el = input(label);
+    el.value = value;
+    for (const listener of el.listeners.input ?? []) listener({} as never);
+  };
+  const end = () => part("gp-session-times-note").children[0].text;
+  const row = (name: string) => {
+    const found = rows.find((r) => r.name === name);
+    if (!found) throw new Error(`no row ${name}`);
+    return found;
+  };
+  return {
+    options,
+    answer,
+    modal,
+    rows,
+    field,
+    button,
+    problem,
+    times,
+    inputs,
+    input,
+    type,
+    end,
+    row,
+    settled: () => settled,
+  };
 }
 
 beforeEach(() => {
@@ -76,14 +128,7 @@ beforeEach(() => {
 describe("the session dialog", () => {
   it("shows the six values it edits, filled from the form it was given", () => {
     const d = open({ form: { ...FORM, kind: "long-break", status: "cancelled" } });
-    expect(d.rows.slice(0, 6).map((r) => r.name)).toEqual([
-      "Kind",
-      "Task",
-      "Date",
-      "Start time",
-      "Active minutes",
-      "Status",
-    ]);
+    expect(d.rows.slice(0, 3).map((r) => r.name)).toEqual(["Kind", "Task", "Status"]);
     expect(d.field("Kind").value).toBe("long-break");
     expect(d.field("Kind").options.map((o) => o.label)).toEqual([
       "Focus",
@@ -91,19 +136,59 @@ describe("the session dialog", () => {
       "Long break",
     ]);
     expect(d.field("Task").buttonText).toBe("No task");
-    expect(d.field("Date").value).toBe("2026-10-02");
-    expect(d.field("Start time").value).toBe("09:30");
-    expect(d.field("Active minutes").value).toBe("25");
+    expect(d.input("Date").value).toBe("2026-10-02");
+    expect(d.input("Start").value).toBe("09:30");
+    expect(d.input("Active minutes").value).toBe("25");
     expect(d.field("Status").value).toBe("cancelled");
     expect(d.field("Status").options.map((o) => o.label)).toEqual(["Finished", "Skipped"]);
+  });
+
+  it("puts date, start and minutes on one line, each under its own label", () => {
+    const d = open();
+    const labels = d.times().elements.filter((el) => el.tag === "label");
+    expect(labels.map((el) => el.classes)).toEqual([
+      ["gp-session-field"],
+      ["gp-session-field"],
+      ["gp-session-field"],
+    ]);
+    expect(labels.map((el) => el.children.map((c) => [c.tag, c.classes, c.text]))).toEqual([
+      [["span", ["gp-session-field-label"], "Date"]],
+      [["span", ["gp-session-field-label"], "Start"]],
+      [["span", ["gp-session-field-label"], "Active minutes"]],
+    ]);
+    // The rule the layout can't say stays, short and muted, under them.
+    const note = d.modal.contentEl.children.find((c) =>
+      c.classes.includes("gp-session-times-note")
+    );
+    expect(note?.children.map((c) => [c.classes, c.text])).toEqual([
+      [["gp-session-end"], ""],
+      [["gp-session-rule"], ACTIVE_MINUTES_RULE],
+    ]);
+    // No long descriptions on the rows: only Status keeps its one rule.
+    expect(d.row("Task").desc).toBe("");
+    expect(d.row("Kind").desc).toBe("");
+    expect(d.row("Status").desc).toBe(SKIPPED_STATUS_DESC);
+    expect(SKIPPED_STATUS_DESC).not.toMatch(/break/i);
+  });
+
+  it("picks the date and the start with the system's pickers, and the minutes as text", () => {
+    const d = open();
+    expect(d.inputs().map((el) => [el.classes, el.attrs.type])).toEqual([
+      [["gp-session-input"], "date"],
+      [["gp-session-input"], "time"],
+      [["gp-session-input"], "text"],
+    ]);
+    // No step: a time box then gives HH:MM, the form's own format.
+    expect(d.input("Start").attrs.step).toBeUndefined();
+    expect(d.input("Active minutes").attrs.inputmode).toBe("numeric");
   });
 
   it("hands back what was typed, and leaves the form it was given alone", async () => {
     const d = open();
     d.field("Kind").change?.("short-break" as never);
-    d.field("Date").change?.("2026-10-01" as never);
-    d.field("Start time").change?.("8:15" as never);
-    d.field("Active minutes").change?.("5" as never);
+    d.type("Date", "2026-10-01");
+    d.type("Start", "08:15");
+    d.type("Active minutes", "5");
     d.field("Status").change?.("cancelled" as never);
     d.button("Add").click?.();
     await expect(d.answer).resolves.toEqual({
@@ -112,7 +197,7 @@ describe("the session dialog", () => {
         kind: "short-break",
         task: null,
         date: "2026-10-01",
-        time: "8:15",
+        time: "08:15",
         minutes: "5",
         status: "cancelled",
       },
@@ -122,16 +207,136 @@ describe("the session dialog", () => {
 
   it("stays open and says why when the values cannot be saved", async () => {
     const d = open();
-    d.field("Active minutes").change?.("0" as never);
+    d.type("Active minutes", "0");
     d.button("Add").click?.();
     await Promise.resolve();
     expect(d.settled()).toBe(false);
     expect(d.problem()).toBe("Not a session.");
     // Fixed, it goes through, and the message clears.
-    d.field("Active minutes").change?.("30" as never);
+    d.type("Active minutes", "30");
     d.button("Add").click?.();
     await expect(d.answer).resolves.toMatchObject({ action: "save", form: { minutes: "30" } });
     expect(d.problem()).toBe("");
+  });
+
+  describe("the end time", () => {
+    it("says what endText gives for the values as they stand, as they change", () => {
+      const seen: SessionForm[] = [];
+      const d = open({
+        endText: (form) => {
+          seen.push({ ...form });
+          return form.minutes === "" ? null : `Ends ${form.date} ${form.time} +${form.minutes}`;
+        },
+      });
+      expect(d.end()).toBe("Ends 2026-10-02 09:30 +25");
+      d.type("Start", "10:00");
+      expect(d.end()).toBe("Ends 2026-10-02 10:00 +25");
+      d.type("Date", "2026-10-01");
+      expect(d.end()).toBe("Ends 2026-10-01 10:00 +25");
+      d.type("Active minutes", "40");
+      expect(d.end()).toBe("Ends 2026-10-01 10:00 +40");
+      // Nothing to say: nothing shown.
+      d.type("Active minutes", "");
+      expect(d.end()).toBe("");
+      expect(seen.at(-1)).toMatchObject({ date: "2026-10-01", time: "10:00", minutes: "" });
+    });
+
+    it("shows nothing without endText, and nothing when it throws", () => {
+      expect(open().end()).toBe("");
+      const warn = console.warn;
+      console.warn = () => undefined;
+      try {
+        const d = open({
+          endText: () => {
+            throw new Error("no");
+          },
+        });
+        expect(d.end()).toBe("");
+      } finally {
+        console.warn = warn;
+      }
+    });
+  });
+
+  describe("a break", () => {
+    const hidden = (d: ReturnType<typeof open>, name: string) =>
+      d.row(name).settingEl.classes.includes("gp-hidden");
+
+    it("hides Task and Status, and brings them back with what was chosen", async () => {
+      const task: SessionTask = { name: "Write docs", path: "Docs.md" };
+      const d = open({ form: { ...FORM, task, status: "cancelled" } });
+      expect([hidden(d, "Task"), hidden(d, "Status")]).toEqual([false, false]);
+      d.field("Kind").change?.("short-break" as never);
+      expect([hidden(d, "Task"), hidden(d, "Status")]).toEqual([true, true]);
+      expect(hidden(d, "Kind")).toBe(false);
+      d.field("Kind").change?.("long-break" as never);
+      expect([hidden(d, "Task"), hidden(d, "Status")]).toEqual([true, true]);
+      d.field("Kind").change?.("focus" as never);
+      expect([hidden(d, "Task"), hidden(d, "Status")]).toEqual([false, false]);
+      expect(d.field("Task").buttonText).toBe("Write docs");
+      d.button("Add").click?.();
+      await expect(d.answer).resolves.toMatchObject({ form: { task, status: "cancelled" } });
+    });
+
+    it("opens with them hidden, and answers with the values it was given, as before", async () => {
+      const task: SessionTask = { name: "Write docs", path: "Docs.md" };
+      const d = open({ form: { ...FORM, kind: "short-break", task, status: "cancelled" } });
+      expect([hidden(d, "Task"), hidden(d, "Status")]).toEqual([true, true]);
+      d.button("Add").click?.();
+      // What the save writes for a break is logEditor's, from these, unchanged.
+      await expect(d.answer).resolves.toEqual({
+        action: "save",
+        form: { ...FORM, kind: "short-break", task, status: "cancelled" },
+      });
+    });
+  });
+
+  describe("a logged line's start, through the pickers (Edit session)", () => {
+    const toMoment = (ms: number) => moment(ms) as unknown as MomentLike;
+    // A start with seconds, as the timer writes it.
+    const LINE =
+      "- 🍅 Focus [Task:: No Task] [Start:: 2026-10-02 09:30:17] [End:: 2026-10-02 09:55:17] [Scheduled:: 1500] [Pauses:: []] [Total:: 1500] [Status:: finished] [Type:: focus] [Overtime:: 0]";
+    const logged = loggedLines(LINE)[0];
+    const initial = formFromLine(logged, toMoment) as SessionForm;
+    const save = async (act: (d: ReturnType<typeof open>) => void) => {
+      const d = open({ form: initial, submitText: "Save", canDelete: true });
+      act(d);
+      d.button("Save").click?.();
+      const answer = await d.answer;
+      if (answer?.action !== "save") throw new Error("not saved");
+      const result = editedLine(logged, initial, answer.form, {
+        toMoment,
+        nowMs: Date.UTC(2026, 11, 1),
+        dayStartHour: 0,
+        fileDate: "2026-10-02",
+      });
+      return result.kind === "ok" ? parseLogLine(result.text)?.values.get("Start") : result.kind;
+    };
+
+    it("opens on the line's clock time, the seconds not in the box", () => {
+      expect(initial.time).toBe("09:30");
+      expect(open({ form: initial }).input("Start").value).toBe("09:30");
+    });
+
+    it("keeps the start byte for byte, seconds included, when the time is not changed", async () => {
+      await expect(save((d) => d.field("Status").change?.("cancelled" as never))).resolves.toBe(
+        "2026-10-02 09:30:17"
+      );
+      // Picked away and back: still no move.
+      await expect(
+        save((d) => {
+          d.type("Start", "09:45");
+          d.type("Start", "09:30");
+          d.field("Status").change?.("cancelled" as never);
+        })
+      ).resolves.toBe("2026-10-02 09:30:17");
+      await expect(save(() => undefined)).resolves.toBe("unchanged");
+    });
+
+    it("moves it by what the picker says, keeping its seconds", async () => {
+      await expect(save((d) => d.type("Start", "09:45"))).resolves.toBe("2026-10-02 09:45:17");
+      await expect(save((d) => d.type("Date", "2026-10-01"))).resolves.toBe("error");
+    });
   });
 
   it("picks a task from the list, or no task", async () => {
@@ -173,12 +378,16 @@ describe("the session dialog", () => {
     expect(picker?.getItems()).toEqual([null]);
   });
 
-  it("offers Delete to a logged session only, styled destructive", async () => {
-    const buttons = (d: ReturnType<typeof open>) =>
-      d.rows[d.rows.length - 1].components.map((c) => c.buttonText);
-    expect(buttons(open())).toEqual(["Cancel", "Add"]);
+  it("offers Delete to a logged session only, styled destructive, on its own side", async () => {
+    const last = (d: ReturnType<typeof open>) => d.rows[d.rows.length - 1];
+    const buttons = (d: ReturnType<typeof open>) => last(d).components.map((c) => c.buttonText);
+    const added = open();
+    expect(buttons(added)).toEqual(["Cancel", "Add"]);
+    expect(last(added).settingEl.classes).toEqual(["gp-session-buttons"]);
     const d = open({ canDelete: true, submitText: "Save" });
-    expect(buttons(d)).toEqual(["Cancel", "Delete", "Save"]);
+    // First, so styles.css's margin puts it alone at the left.
+    expect(buttons(d)).toEqual(["Delete", "Cancel", "Save"]);
+    expect(last(d).settingEl.classes).toEqual(["gp-session-buttons", "gp-session-has-delete"]);
     expect(d.button("Delete").destructive).toBe(true);
     expect(d.button("Save").cta).toBe(true);
     d.button("Delete").click?.();
