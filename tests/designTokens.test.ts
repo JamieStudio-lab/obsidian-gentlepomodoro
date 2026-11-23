@@ -125,8 +125,16 @@ const expectFixture = (name: string, actual: string): void => {
  * GentlePomoView sets the first three on `.gp-timer-visual` (see the sky-phase
  * block in its timer listener); main.ts sets `--gp-goal` on the status bar
  * item (updateStatusBar) — today's goal as 0..1, the ring's only input.
+ * reviewModal.ts sets `--gp-review-progress` (0..1) on each logged day of
+ * Review sessions' calendar, its month bars and its legend's sample ring.
  */
-const PUBLISHED_FROM_TS = ["--gp-progress", "--gp-dusk-opacity", "--gp-night-opacity", "--gp-goal"];
+const PUBLISHED_FROM_TS = [
+  "--gp-progress",
+  "--gp-dusk-opacity",
+  "--gp-night-opacity",
+  "--gp-goal",
+  "--gp-review-progress",
+];
 
 describe("token hygiene", () => {
   it("declares every custom property it reads", () => {
@@ -659,6 +667,15 @@ describe("raw values outside the scale", () => {
             "--gp-caption-fade",
             "--gp-caption-delay",
             "--gp-name-fade",
+            // Review sessions' calendar (0.7.3): its cell size (40px on
+            // touch) and the rings' two ends, restated on .theme-dark
+            // .gp-review like the status bar's accents; the ring's ink is
+            // declared on the cells that carry --gp-review-progress, where
+            // that number resolves.
+            "--gp-review-cell",
+            "--gp-review-ring-start",
+            "--gp-review-ring-end",
+            "--gp-review-ring-ink",
           ].includes(t)
       );
     expect([...new Set(stray)], "declare it in :root, or list it as a scoped exception").toEqual(

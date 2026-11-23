@@ -20,6 +20,8 @@ import {
   type LogToolsHost,
 } from "../logTools";
 import { emptyConversionCounts, countAnomalies } from "../logConvert";
+import { ReviewSessionsModal } from "../reviewModal";
+import { EDIT_SESSION_TITLE, LINE_CHANGED_TEXT, REVIEW_COMMAND_NAME } from "../reviewSessions";
 import { logFolderProblemNotice } from "../logFolder";
 import {
   FORM_NOTE_EARLIER_PART_HINT,
@@ -1397,54 +1399,262 @@ describe("Fix a logged session (C6)", () => {
     });
   });
 
-  describe("the command", () => {
+  describe("Review sessions (0.7.3): the command and its writes", () => {
+    const DATE = "2026-10-02";
+    const ID = "sd4f6g8j2k";
+    const FOCUS = `${V2_FOCUS} [Session:: ${ID}] [StartedBy:: start] [EndedBy:: stop] [Planned:: 1500] [Offset:: -240]`;
+    const NOTED = `${FOCUS} [Note:: meh · stuck on refs]`;
+    const ON = { focusNoteEnabled: true };
+
     beforeEach(() => {
       Modal.opened = null;
     });
 
-    /** The day list fixSession opened: its date box and the list under it. */
-    const opened = () => {
+    /** A harness whose dialog draws with no motion, no vault events and no timers. */
+    const quiet = (files: Record<string, string>, set: Partial<GentlePomoSettings> = {}) =>
+      harness(files, set, {
+        reviewHost: (host) => ({
+          ...host,
+          watch: () => () => undefined,
+          motion: {
+            reduceMotion: () => true,
+            height: () => 0,
+            gap: () => 0,
+            animate: () => null,
+          },
+          setTimer: () => 0,
+          clearTimer: () => undefined,
+        }),
+      });
+
+    const dialog = () => {
       const modal = Modal.opened;
-      if (!modal) throw new Error("no list opened");
-      const list = modal.contentEl.children[0];
-      return { modal, dateBox: modal.contentEl.settings[0].components[0], list };
+      if (!(modal instanceof ReviewSessionsModal)) throw new Error("Review sessions did not open");
+      return modal;
     };
 
-    it("opens on today's log, lists its sessions, and edits the one picked", async () => {
-      const h = harness({ [LOG("2026-10-02")]: FILE, [LOG("2026-10-01")]: `${V1_FOCUS}\n` });
-      h.tools.fixSession();
-      const { dateBox, list } = opened();
-      expect(dateBox.value).toBe("2026-10-02");
-      await vi.waitFor(() => {
-        expect(list.settings.map((row) => row.name)).toEqual([
-          "10:00 · Focus · 25m · No Task",
-          "12:00 · Focus · 25m · No Task",
-        ]);
-      });
-      list.settings[1].components[0].click?.();
-      await vi.waitFor(() => {
-        expect(h.forms).toHaveLength(1);
-      });
-      expect(h.forms[0].title).toBe("Fix a logged session");
-      expect(h.forms[0].form).toEqual(formFor(loggedLines(FILE)[1]));
+    it("opens on today's log", () => {
+      const h = quiet({ [LOG("2026-10-02")]: FILE, [LOG("2026-10-01")]: `${V1_FOCUS}\n` });
+      h.tools.reviewSessions();
+      expect(dialog().shownDate).toBe("2026-10-02");
+      dialog().close();
     });
 
-    it("opens on today as 'Day starts at' counts days", async () => {
+    it("opens on the nearest logged day: the day itself, else an earlier one, else a later", () => {
+      const h = quiet({ [LOG("2026-09-20")]: FILE, [LOG("2026-09-28")]: FILE });
+      h.tools.reviewSessions({ date: "2026-09-25" });
+      expect(dialog().shownDate).toBe("2026-09-20");
+      dialog().close();
+      h.tools.reviewSessions({ date: "2026-09-01" });
+      expect(dialog().shownDate).toBe("2026-09-20");
+      dialog().close();
+      h.tools.reviewSessions();
+      expect(dialog().shownDate).toBe("2026-09-28");
+      dialog().close();
+    });
+
+    it("still opens, on today, when no log file exists yet", () => {
+      const h = quiet({});
+      h.tools.reviewSessions();
+      expect(dialog().shownDate).toBe("2026-10-02");
+      dialog().close();
+    });
+
+    it("opens on today as 'Day starts at' counts days", () => {
       vi.setSystemTime(new Date(2026, 9, 3, 2, 30));
       try {
-        const h = harness({ [LOG("2026-10-02")]: FILE }, { dayStartHour: 4 });
-        h.tools.fixSession();
-        expect(opened().dateBox.value).toBe("2026-10-02");
+        const h = quiet(
+          { [LOG("2026-10-02")]: FILE, [LOG("2026-10-03")]: FILE },
+          { dayStartHour: 4 }
+        );
+        h.tools.reviewSessions();
+        expect(dialog().shownDate).toBe("2026-10-02");
+        dialog().close();
       } finally {
         vi.setSystemTime(NOW);
       }
     });
 
     it("asks for a log folder first", () => {
-      const h = harness({ [LOG("2026-10-02")]: FILE }, { logFolderPath: "" });
-      h.tools.fixSession();
+      const h = quiet({ [LOG("2026-10-02")]: FILE }, { logFolderPath: "" });
+      h.tools.reviewSessions();
       expect(Modal.opened).toBeNull();
       expect(Notice.shown).toEqual([NO_LOG_FOLDER_NOTICE]);
+    });
+
+    it("keeps one dialog: a second call moves the open one to its date", async () => {
+      const dialogs = new Set<{ close(): void }>();
+      const h = harness(
+        { [LOG("2026-10-02")]: FILE, [LOG("2026-09-30")]: FILE },
+        {},
+        {
+          dialogs,
+          reviewHost: (host) => ({
+            ...host,
+            watch: () => () => undefined,
+            motion: {
+              reduceMotion: () => true,
+              height: () => 0,
+              gap: () => 0,
+              animate: () => null,
+            },
+            setTimer: () => 0,
+            clearTimer: () => undefined,
+          }),
+        }
+      );
+      h.tools.reviewSessions();
+      const first = dialog();
+      expect(dialogs.has(first)).toBe(true);
+      h.tools.reviewSessions({ date: "2026-09-30" });
+      expect(Modal.opened).toBe(first);
+      await vi.waitFor(() => {
+        expect(first.shownDate).toBe("2026-09-30");
+      });
+      first.close();
+      expect(dialogs.size).toBe(0);
+      // Closed, the next call opens a new one.
+      h.tools.reviewSessions();
+      expect(Modal.opened).not.toBe(first);
+      dialog().close();
+    });
+
+    it("lists the logged days, a name in other digits under its 0-9 date", () => {
+      const h = quiet({
+        [LOG("2026-10-02")]: FILE,
+        "Logs/٢٠٢٦-٠٩-٣٠-gentle-pomodoro-log.md": FILE,
+        "Logs/notes.md": "",
+        "Elsewhere/2026-08-01-gentle-pomodoro-log.md": FILE,
+      });
+      expect(h.tools.loggedDays()).toEqual(["2026-09-30", "2026-10-02"]);
+    });
+
+    it("saves a note in place exactly as Fix would, and says nothing", async () => {
+      const file = `${FOCUS}\n${V2_LATER}\n`;
+      const viaFix = harness({ [LOG(DATE)]: file }, ON, {
+        askSessionForm: (options) =>
+          Promise.resolve({
+            action: "save",
+            form: { ...options.form, note: { face: "meh", text: "stuck on refs" } },
+          }),
+      });
+      await viaFix.tools.fixLine(DATE, loggedLines(file)[0]);
+      const inline = harness({ [LOG(DATE)]: file }, ON);
+      const result = await inline.tools.saveLineNote(DATE, loggedLines(file)[0], {
+        face: "meh",
+        text: "stuck on refs",
+      });
+      expect(result).toEqual({ ok: true, changed: true });
+      expect(inline.vault.contents[LOG(DATE)]).toBe(viaFix.vault.contents[LOG(DATE)]);
+      expect(inline.vault.contents[LOG(DATE)]).toBe(`${NOTED}\n${V2_LATER}\n`);
+      // Quiet: no "session updated" Notice; the store is told, as by Fix.
+      expect(Notice.shown).toEqual(["Gentle pomodoro: session updated."]);
+      expect(inline.noted).toEqual([[ID, { face: "meh", text: "stuck on refs" }]]);
+    });
+
+    it("takes a note off when both are empty, with no question", async () => {
+      const file = `${NOTED}\n`;
+      const h = harness({ [LOG(DATE)]: file }, ON);
+      const result = await h.tools.saveLineNote(DATE, loggedLines(file)[0], {
+        face: null,
+        text: "",
+      });
+      expect(result).toEqual({ ok: true, changed: true });
+      expect(h.vault.contents[LOG(DATE)]).toBe(`${FOCUS}\n`);
+      expect(h.asked).toEqual([]);
+    });
+
+    it("answers ok and writes nothing for a note as written", async () => {
+      const file = `${NOTED}\n`;
+      const h = harness({ [LOG(DATE)]: file }, ON);
+      const result = await h.tools.saveLineNote(DATE, loggedLines(file)[0], {
+        face: "meh",
+        text: "stuck on refs",
+      });
+      expect(result).toEqual({ ok: true, changed: false });
+      expect(h.vault.writes).toEqual([]);
+    });
+
+    it("refuses a line that changed since it was read, a line that can't hold one, and too many words", async () => {
+      const file = `${FOCUS}\n`;
+      const h = harness({ [LOG(DATE)]: file }, ON);
+      const read = loggedLines(file)[0];
+      h.vault.contents[LOG(DATE)] = `${FOCUS.replace("10:25:00", "10:26:00")}\n`;
+      expect(await h.tools.saveLineNote(DATE, read, { face: "smile", text: "" })).toEqual({
+        ok: false,
+        message: LINE_CHANGED_TEXT,
+      });
+      const old = harness({ [LOG(DATE)]: `${V2_FOCUS}\n` }, ON);
+      expect(
+        await old.tools.saveLineNote(DATE, loggedLines(`${V2_FOCUS}\n`)[0], {
+          face: "smile",
+          text: "",
+        })
+      ).toEqual({ ok: false, message: FORM_NOTE_OLD_LINE_HINT });
+      const long = harness({ [LOG(DATE)]: file }, ON);
+      expect(
+        await long.tools.saveLineNote(DATE, read, { face: null, text: "x".repeat(600) })
+      ).toEqual({ ok: false, message: FORM_NOTE_LONG_MESSAGE });
+      expect(h.vault.writes).toEqual([]);
+      expect(old.vault.writes).toEqual([]);
+      expect(long.vault.writes).toEqual([]);
+    });
+
+    it("deletes a line after asking, quietly when the dialog asks for it", async () => {
+      const file = `${NOTED}\n${V2_LATER}\n`;
+      const h = harness({ [LOG(DATE)]: file }, ON);
+      h.answers.push(false, true);
+      expect(await h.tools.deleteLine(DATE, loggedLines(file)[0], { quiet: true })).toBe(false);
+      expect(h.vault.contents[LOG(DATE)]).toBe(file);
+      expect(await h.tools.deleteLine(DATE, loggedLines(file)[0], { quiet: true })).toBe(true);
+      expect(h.vault.contents[LOG(DATE)]).toBe(`${V2_LATER}\n`);
+      expect(h.asked).toHaveLength(2);
+      expect(h.asked[1].body).toContain(DELETE_NOTE_SENTENCE);
+      expect(Notice.shown).toEqual([]);
+      expect(h.noted).toEqual([[ID, null]]);
+    });
+
+    it('titles the form opened from a row "Edit session", and says whether it wrote', async () => {
+      const h = harness({ [LOG(DATE)]: FILE });
+      const line = loggedLines(FILE)[1];
+      h.formAnswers.push(null, { action: "save", form: { ...formFor(line), status: "cancelled" } });
+      expect(await h.tools.fixLine(DATE, line)).toBe(false);
+      expect(h.forms[0].title).toBe(EDIT_SESSION_TITLE);
+      expect(await h.tools.fixLine(DATE, line)).toBe(true);
+      // Saved as it opened: nothing changed, so nothing for the dialog to read again.
+      h.formAnswers.push({
+        action: "save",
+        form: formFor(loggedLines(h.vault.contents[LOG(DATE)])[1]),
+      });
+      expect(await h.tools.fixLine(DATE, loggedLines(h.vault.contents[LOG(DATE)])[1])).toBe(false);
+    });
+
+    it("adds a session on the day given, and answers with the day it went to", async () => {
+      const h = harness({ [LOG("2026-09-30")]: FILE });
+      h.formAnswers.push({
+        action: "save",
+        form: {
+          kind: "focus",
+          task: null,
+          date: "2026-09-30",
+          time: "14:00",
+          minutes: "25",
+          status: "finished",
+        },
+      });
+      expect(await h.tools.addSession("2026-09-30")).toBe("2026-09-30");
+      expect(h.forms[0].form.date).toBe("2026-09-30");
+      // Without a date the form opens on today, as before.
+      h.formAnswers.push(null);
+      expect(await h.tools.addSession()).toBeNull();
+      expect(h.forms[1].form.date).toBe("2026-10-02");
+    });
+
+    it("opens a day's log, and says false for a day with none", async () => {
+      const h = harness({ [LOG("2026-09-30")]: FILE });
+      expect(await h.tools.openLog("2026-09-30")).toBe(true);
+      expect(h.opened).toEqual([LOG("2026-09-30")]);
+      expect(await h.tools.openLog("2026-09-29")).toBe(false);
     });
   });
 });
@@ -1564,7 +1774,8 @@ describe("the plugin's wiring", () => {
     ["check-log", "Check log", "await this.checkLog();"],
     ["convert-old-log-lines", "Convert old log lines", "await this.convertLog();"],
     ["add-session", "Add a session", "await this.addSession();"],
-    ["fix-logged-session", "Fix a logged session", "this.fixSession();"],
+    // Renamed "Review sessions" in 0.7.3; the id stays, so hotkeys survive.
+    ["fix-logged-session", REVIEW_COMMAND_NAME, "this.reviewSessions();"],
     ["export-sessions", "Export sessions", "await this.exportSessions();"],
     [
       "refresh-logs-by-task-id",
@@ -1572,7 +1783,11 @@ describe("the plugin's wiring", () => {
       "await this.refreshLogTaskNames();",
     ],
   ])("registers %s", (id, name, call) => {
-    const at = main.indexOf(`id: "${id}", name: "${name}",`);
+    // The renamed command names its const, whose text is the name.
+    const at = Math.max(
+      main.indexOf(`id: "${id}", name: "${name}",`),
+      name === REVIEW_COMMAND_NAME ? main.indexOf(`id: "${id}", name: REVIEW_COMMAND_NAME,`) : -1
+    );
     expect(at, id).toBeGreaterThan(-1);
     const command = main.slice(at, main.indexOf("this.addCommand(", at));
     expect(command).toContain(call);
@@ -1584,8 +1799,9 @@ describe("the plugin's wiring", () => {
       "checkLog(): Promise<void> { return this.logTools.check(); }",
       "convertLog(): Promise<void> { return this.logTools.convert(); }",
       "refreshLogTaskNames(): Promise<void> { return this.logManager.refreshLoggedTaskNamesById(); }",
-      "addSession(): Promise<void> { return this.logTools.addSession(); }",
-      "fixSession(): void { this.logTools.fixSession(); }",
+      "async addSession(): Promise<void> { await this.logTools.addSession(); }",
+      "fixSession(): void { this.reviewSessions(); }",
+      "reviewSessions(options?: { date?: string }): void { this.logTools.reviewSessions(options); }",
       "exportSessions(): Promise<void> { return this.logTools.exportSessions(); }",
     ]) {
       expect(main).toContain(line);

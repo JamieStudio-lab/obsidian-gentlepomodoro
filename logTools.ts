@@ -1,6 +1,6 @@
 /**
  * The daily log's own commands (0.6.9): Open today's log, Check log, Convert
- * old log lines, Add a session and Fix a logged session — and Export sessions
+ * old log lines, Add a session and Review sessions (0.7.3) — and Export sessions
  * (0.7.0). The rules are pure and live elsewhere — logConvert.ts decides what
  * a line becomes and what looks wrong, logEditor.ts what a session line says
  * and where it goes, logExport.ts what an export file holds — this reads and
@@ -85,8 +85,16 @@ import {
 import { ensureLogFolder, isAlreadyExists, type DuplicateTaskId } from "./logManager";
 import { logger } from "./logger";
 import type { MomentFactory } from "./momentTypes";
+import { ReviewSessionsModal, type NoteSaveResult, type ReviewHost } from "./reviewModal";
+import { domReviewMotionHost } from "./reviewMotion";
 import {
-  PickSessionModal,
+  CANT_HOLD_NOTE_TEXT,
+  EDIT_SESSION_TITLE,
+  LINE_CHANGED_TEXT,
+  loggedDays,
+  nearestLoggedDay,
+} from "./reviewSessions";
+import {
   askExportForm,
   askSessionForm,
   type ExportFormOptions,
@@ -128,6 +136,10 @@ export interface LogToolsHost {
   askExportForm?: (options: ExportFormOptions) => Promise<ExportForm | null>;
   /** Fix rewrote a line of this session: the note its line holds now (null for none). */
   noteEdited(sessionId: string, note: FocusNote | null): void;
+  /** main.ts's sessionDialogs: the open dialogs, closed at unload. */
+  dialogs?: Set<{ close(): void }>;
+  /** Review sessions' host as built here, changed by a test (a fake motion, timers). */
+  reviewHost?: (host: ReviewHost) => ReviewHost;
 }
 
 /** What Check log found, for its Notice. */
@@ -959,7 +971,8 @@ export class LogTools {
   async rewriteSessionLine(
     file: TFile,
     target: LoggedLine,
-    replacement: string | null
+    replacement: string | null,
+    options: { quiet?: boolean } = {}
   ): Promise<"done" | "changed" | "failed"> {
     let changed = false;
     try {
@@ -981,11 +994,15 @@ export class LogTools {
       return "changed";
     }
     this.host.logChanged();
-    new Notice(
-      replacement === null
-        ? "Gentle pomodoro: session deleted."
-        : "Gentle pomodoro: session updated."
-    );
+    // Review sessions says it in its own status line instead (quiet). The
+    // failure and "changed" Notices above stay.
+    if (!options.quiet) {
+      new Notice(
+        replacement === null
+          ? "Gentle pomodoro: session deleted."
+          : "Gentle pomodoro: session updated."
+      );
+    }
     return "done";
   }
 
@@ -1013,17 +1030,23 @@ export class LogTools {
       : askSessionForm(this.host.app, options);
   }
 
-  /** "Add a session": the dialog, then the line. */
-  async addSession(): Promise<void> {
+  /**
+   * "Add a session": the dialog, then the line. With `date` (Review
+   * sessions' footer) the form opens on that day. Resolves with the logical
+   * date the line went to, or null when nothing was added.
+   */
+  async addSession(date?: string): Promise<string | null> {
     const settings = this.host.settings();
     if (!settings.logFolderPath) {
       new Notice(NO_LOG_FOLDER_NOTICE);
-      return;
+      return null;
     }
     const toMoment = (ms: number) => moment(ms);
+    const form = newSessionForm(Date.now(), settings.focusMinutes, toMoment);
+    if (date !== undefined) form.date = date;
     const answer = await this.askForm({
       title: "Add a session",
-      form: newSessionForm(Date.now(), settings.focusMinutes, toMoment),
+      form,
       submitText: "Add",
       canDelete: false,
       tasks: () => this.taskChoices(),
@@ -1032,37 +1055,207 @@ export class LogTools {
         return built.ok ? null : built.message;
       },
     });
-    if (answer === null || answer.action !== "save") return;
+    if (answer === null || answer.action !== "save") return null;
     const built = sessionFromForm(answer.form, { toMoment, nowMs: Date.now() });
     if (!built.ok) {
       new Notice(`Gentle pomodoro: ${built.message}`);
-      return;
+      return null;
     }
-    await this.addSessionLine(built.session);
+    if (!(await this.addSessionLine(built.session))) return null;
+    return logicalDate(built.session.startTime, settings.dayStartHour);
   }
 
-  /** "Fix a logged session": a day, one of its lines, then the dialog. */
-  fixSession(): void {
+  /* ===== Review sessions (0.7.3) ===== */
+
+  // One dialog at a time: a second call moves the open one.
+  private reviewDialog: ReviewSessionsModal | null = null;
+
+  /**
+   * "Review sessions": the day-by-day list (reviewModal.ts), on the logged
+   * day nearest `options.date` (today by default). With no log file at all it
+   * still opens, on today, empty, with "Add a session".
+   */
+  reviewSessions(options: { date?: string } = {}): void {
     if (!this.host.settings().logFolderPath) {
       new Notice(NO_LOG_FOLDER_NOTICE);
       return;
     }
-    new PickSessionModal(this.host.app, {
-      date: this.today(),
-      sessionsOn: async (date) => (await this.sessionsOn(date))?.lines ?? null,
-      describe: describeLoggedLine,
-      pick: (date, line) => {
-        void this.fixLine(date, line);
-      },
-    }).open();
+    if (this.reviewDialog !== null) {
+      if (options.date !== undefined) this.reviewDialog.goTo(options.date);
+      return;
+    }
+    const host = this.reviewHost();
+    const date = nearestLoggedDay(host.days(), options.date ?? this.today()) ?? this.today();
+    const dialog = new ReviewSessionsModal(this.host.app, host, date, this.host.dialogs, () => {
+      if (this.reviewDialog === dialog) this.reviewDialog = null;
+    });
+    this.reviewDialog = dialog;
+    dialog.open();
   }
 
-  /** The dialog for one logged line, and its write. */
-  async fixLine(date: string, line: LoggedLine): Promise<void> {
+  /** The logged days of the log folder (reviewSessions.ts's loggedDays). */
+  loggedDays(): string[] {
+    const folder = this.host.settings().logFolderPath;
+    if (!folder) return [];
+    return loggedDays(dailyLogFiles(this.host.app, folder).map((f) => f.path));
+  }
+
+  /**
+   * The day's file for Review sessions: the 0-9 name, else a name in another
+   * script's digits that counts under that date (loggedDays reads both).
+   */
+  private reviewFile(date: string): TFile | null {
+    const ascii = this.logFile(date);
+    if (ascii !== null) return ascii;
+    const folder = this.host.settings().logFolderPath;
+    if (!folder) return null;
+    return (
+      dailyLogFiles(this.host.app, folder).find((f) => loggedDays([f.path])[0] === date) ?? null
+    );
+  }
+
+  private reviewHost(): ReviewHost {
+    const app = this.host.app;
+    const read = async (date: string, cached: boolean) => {
+      const file = this.reviewFile(date);
+      if (file === null) return null;
+      return cached ? app.vault.cachedRead(file) : app.vault.read(file);
+    };
+    const host: ReviewHost = {
+      app,
+      today: () => this.today(),
+      weekStart: () => {
+        const data = (
+          moment as unknown as { localeData?: () => { firstDayOfWeek(): number } }
+        ).localeData?.();
+        return data?.firstDayOfWeek() ?? 0;
+      },
+      days: () => this.loggedDays(),
+      read: (date) => read(date, false),
+      readCached: (date) => read(date, true),
+      goalSetting: () => this.host.settings().dailyFocusGoalMinutes,
+      noteEnabled: () => this.host.settings().focusNoteEnabled,
+      saveNote: (date, line, note) => this.saveLineNote(date, line, note),
+      deleteLine: (date, line) => this.deleteLine(date, line, { quiet: true }),
+      editLine: (date, line) => this.fixLine(date, line),
+      addSession: (date) => this.addSession(date),
+      openLog: (date) => this.openLog(date),
+      watch: (changed) => {
+        const vault = app.vault;
+        const touched = (file: { path: string }, oldPath?: string) => {
+          const folder = this.host.settings().logFolderPath;
+          if (!folder) return;
+          const dates = loggedDays(
+            [file.path, oldPath ?? ""].filter((p) => p.startsWith(`${normalizePath(folder)}/`))
+          );
+          if (dates.length > 0) changed(dates);
+        };
+        const refs = [
+          vault.on("modify", (file) => touched(file)),
+          vault.on("create", (file) => touched(file)),
+          vault.on("delete", (file) => touched(file)),
+          vault.on("rename", (file, oldPath) => touched(file, oldPath)),
+        ];
+        return () => {
+          for (const ref of refs) vault.offref(ref);
+        };
+      },
+      format: (date, pattern) => moment(date).format(pattern),
+      motion: domReviewMotionHost(),
+      setTimer: (run, ms) => window.setTimeout(run, ms),
+      clearTimer: (id) => window.clearTimeout(id),
+    };
+    return this.host.reviewHost ? this.host.reviewHost(host) : host;
+  }
+
+  /** Open `date`'s log in a tab, as Open today's log does. False when it has none. */
+  async openLog(date: string): Promise<boolean> {
+    const file = this.reviewFile(date);
+    if (file === null) return false;
+    await this.host.app.workspace.getLeaf(false).openFile(file);
+    return true;
+  }
+
+  /**
+   * A focus note written in place (Review sessions): Fix's own path and
+   * nothing new — the line's form, the note changed, editedLine (so
+   * setSessionNote is still the only writer of a changed Note),
+   * rewriteSessionLine, and the store told. Quiet: the dialog says it. A
+   * refusal comes back as the words the dialog shows under the box.
+   */
+  async saveLineNote(date: string, line: LoggedLine, note: FocusNote): Promise<NoteSaveResult> {
+    const file = this.logFile(date);
+    if (file === null) return { ok: false, message: LINE_CHANGED_TEXT };
+    const toMoment = (ms: number) => moment(ms);
+    const initial = formFromLine(line, toMoment);
+    if (initial === null) return { ok: false, message: CANT_HOLD_NOTE_TEXT };
+    const parts = await this.noteParts(date, line);
+    if (parts.note === undefined) {
+      return {
+        ok: false,
+        message: parts.hint ?? (parts.missing ? LINE_CHANGED_TEXT : CANT_HOLD_NOTE_TEXT),
+      };
+    }
+    initial.note = parts.note;
+    const result = editedLine(
+      line,
+      initial,
+      { ...initial, note },
+      {
+        toMoment,
+        nowMs: Date.now(),
+        dayStartHour: this.host.settings().dayStartHour,
+        fileDate: date,
+      }
+    );
+    if (result.kind === "unchanged") return { ok: true, changed: false };
+    if (result.kind === "error") return { ok: false, message: result.message };
+    const written = await this.rewriteSessionLine(file, line, result.text, { quiet: true });
+    if (written === "changed") return { ok: false, message: LINE_CHANGED_TEXT };
+    if (written === "failed") {
+      return { ok: false, message: "Couldn't update the log — see the developer console." };
+    }
+    await this.tellNoteEdited(file, line);
+    return { ok: true, changed: true };
+  }
+
+  /**
+   * Delete one logged line, after asking (lifted out of Fix). Resolves
+   * whether it went. `quiet`: Review sessions says so itself.
+   */
+  async deleteLine(
+    date: string,
+    line: LoggedLine,
+    options: { quiet?: boolean } = {}
+  ): Promise<boolean> {
     const file = this.logFile(date);
     if (file === null) {
       new Notice(LINE_CHANGED_NOTICE);
-      return;
+      return false;
+    }
+    const confirmed = await this.host.confirm({
+      title: "Delete this session?",
+      body: `${describeLoggedLine(line)}, from the log for ${date}. ${
+        parseNoteValue(line.parsed.values.get("Note")) === null ? "" : `${DELETE_NOTE_SENTENCE} `
+      }This can't be undone.`,
+      ctaText: "Delete",
+      destructive: true,
+    });
+    if (!confirmed) return false;
+    if ((await this.rewriteSessionLine(file, line, null, options)) !== "done") return false;
+    await this.tellNoteEdited(file, line);
+    return true;
+  }
+
+  /**
+   * The dialog for one logged line ("Edit session"), and its write. Resolves
+   * whether the file changed, so Review sessions knows to read it again.
+   */
+  async fixLine(date: string, line: LoggedLine): Promise<boolean> {
+    const file = this.logFile(date);
+    if (file === null) {
+      new Notice(LINE_CHANGED_NOTICE);
+      return false;
     }
     const toMoment = (ms: number) => moment(ms);
     const initial = formFromLine(line, toMoment);
@@ -1070,7 +1263,7 @@ export class LogTools {
       new Notice(
         "Gentle pomodoro: that line's start time can't be read. Fix it in the file itself."
       );
-      return;
+      return false;
     }
     const noteParts = await this.noteParts(date, line);
     if (noteParts.note !== undefined) initial.note = noteParts.note;
@@ -1082,7 +1275,7 @@ export class LogTools {
         fileDate: date,
       });
     const answer = await this.askForm({
-      title: "Fix a logged session",
+      title: EDIT_SESSION_TITLE,
       form: initial,
       submitText: "Save",
       canDelete: true,
@@ -1093,33 +1286,20 @@ export class LogTools {
         return result.kind === "error" ? result.message : null;
       },
     });
-    if (answer === null) return;
-    if (answer.action === "delete") {
-      const confirmed = await this.host.confirm({
-        title: "Delete this session?",
-        body: `${describeLoggedLine(line)}, from the log for ${date}. ${
-          parseNoteValue(line.parsed.values.get("Note")) === null ? "" : `${DELETE_NOTE_SENTENCE} `
-        }This can't be undone.`,
-        ctaText: "Delete",
-        destructive: true,
-      });
-      if (confirmed && (await this.rewriteSessionLine(file, line, null)) === "done") {
-        await this.tellNoteEdited(file, line);
-      }
-      return;
-    }
+    if (answer === null) return false;
+    if (answer.action === "delete") return this.deleteLine(date, line);
     const result = edit(answer.form);
     if (result.kind === "unchanged") {
       new Notice("Gentle pomodoro: nothing changed.");
-      return;
+      return false;
     }
     if (result.kind === "error") {
       new Notice(`Gentle pomodoro: ${result.message}`);
-      return;
+      return false;
     }
-    if ((await this.rewriteSessionLine(file, line, result.text)) === "done") {
-      await this.tellNoteEdited(file, line);
-    }
+    if ((await this.rewriteSessionLine(file, line, result.text)) !== "done") return false;
+    await this.tellNoteEdited(file, line);
+    return true;
   }
 
   /**
@@ -1131,18 +1311,18 @@ export class LogTools {
   private async noteParts(
     date: string,
     line: LoggedLine
-  ): Promise<{ note?: FocusNote; hint?: string }> {
+  ): Promise<{ note?: FocusNote; hint?: string; missing?: boolean }> {
     let lines: LoggedLine[];
     try {
       lines = (await this.sessionsOn(date))?.lines ?? [];
     } catch (e) {
       logger.warn(`Could not read the log for ${date} to find the session's focus note`, e);
-      return {};
+      return { missing: true };
     }
     const found = findLoggedLine(lines, line);
     if (found === null) {
       logger.warn(`The session being fixed is no longer in the log for ${date} as it was read`);
-      return {};
+      return { missing: true };
     }
     const enabled = this.host.settings().focusNoteEnabled;
     const slot = noteSlot(found, lines);

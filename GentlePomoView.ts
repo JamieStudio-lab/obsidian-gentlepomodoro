@@ -16,7 +16,15 @@ import {
   type SessionEndEdge,
 } from "./sessionEndSummary";
 import { SESSION_END_NOTIFICATION_LABEL } from "./sessionEndNotice";
-import { FACE_LABELS, FOCUS_NOTE_LABEL, LAST_NOTE_LABEL, lastNoteWhen } from "./focusNote";
+import {
+  FACE_LABELS,
+  FOCUS_NOTE_LABEL,
+  LAST_NOTE_EDIT_LABEL,
+  LAST_NOTE_EMPTY_LABEL,
+  LAST_NOTE_LABEL,
+  LAST_NOTE_REVIEW_LABEL,
+  lastNoteWhen,
+} from "./focusNote";
 import { FocusNoteCard } from "./focusNoteCard";
 import { SlotGroup, SlotPart, domSlotHost } from "./slotMotion";
 import { LOG_FILE_SUFFIX, logicalDate } from "./logLine";
@@ -282,6 +290,14 @@ export class GentlePomoView extends ItemView {
   private lastNoteWhenEl: HTMLDivElement | null = null;
   private lastNoteFaceEl: HTMLSpanElement | null = null;
   private lastNoteTextEl: HTMLSpanElement | null = null;
+  /** The note row's two icon buttons (0.7.3): the pencil and Review sessions. */
+  private lastNoteEditBtn: HTMLButtonElement | null = null;
+  private lastNoteReviewBtn: HTMLButtonElement | null = null;
+  /** The logical day of the note the row shows, for Review sessions; null
+   *  while it shows the plain label. Set when the words are written. */
+  private lastNoteShownDay: string | null = null;
+  /** The card's ✕ was pressed: the pencil takes the focus once the row shows. */
+  private lastNoteFocusEdit = false;
   /** The line's turn in the note slot it shares with the card (slotMotion.ts). */
   private lastNotePart: SlotPart | null = null;
   private lastNoteReadKey: string | null = null;
@@ -656,17 +672,26 @@ export class GentlePomoView extends ItemView {
         moment,
         enabled: () => this.plugin.settings.focusNoteEnabled,
         slot: noteSlot,
+        // Set before the store closes the card: the row may show within that
+        // call (reduced motion), and its write is what moves the focus.
+        onClose: () => {
+          this.lastNoteFocusEdit = true;
+        },
       })
     );
 
-    // --- Last time (0.7.1) ---
-    // The linked task's newest focus note, under the task button. After the
-    // card in the DOM, never between the task list and the card: the card's
-    // spacing rules read `.gp-task-list… + .gp-note`, and the two never show
-    // at once (one note at a time), so this one sits where the card would.
-    // Not a control: a label, a face and the words, written with setText.
+    // --- The note row (0.7.1 "Last time"; a row with two buttons since 0.7.3) ---
+    // The linked task's newest focus note, under the task button — or, with
+    // none to show, a plain "Focus notes" label — and at the right the pencil
+    // (the card for the last session comes back) and Review sessions. Shown
+    // whenever the focus note is on and the card is closed, so both buttons
+    // are always in reach. After the card in the DOM, never between the task
+    // list and the card: the card's spacing rules read `.gp-task-list… +
+    // .gp-note`, and the two never show at once (one note at a time), so this
+    // one sits where the card would. The words are written with setText.
     this.lastNoteEl = controls.createDiv("gp-last-note gp-hidden");
-    // The chip, then the body: the label over the words (styles.css).
+    // The chip, then the body: the label over the words, then the buttons
+    // (styles.css).
     this.lastNoteFaceEl = this.lastNoteEl.createSpan({
       cls: "gp-last-note-face gp-hidden",
       attr: { role: "img" },
@@ -674,6 +699,29 @@ export class GentlePomoView extends ItemView {
     const lastNoteBody = this.lastNoteEl.createDiv("gp-last-note-body");
     this.lastNoteWhenEl = lastNoteBody.createDiv("gp-last-note-when");
     this.lastNoteTextEl = lastNoteBody.createSpan("gp-last-note-text gp-hidden");
+    // Icon-only, so each one's name (and Obsidian's hover text) is its
+    // aria-label.
+    const lastNoteTools = this.lastNoteEl.createDiv("gp-last-note-tools");
+    this.lastNoteEditBtn = lastNoteTools.createEl("button", {
+      cls: "gp-last-note-btn gp-last-note-edit",
+      attr: { type: "button", "aria-label": LAST_NOTE_EDIT_LABEL },
+    });
+    setIcon(this.lastNoteEditBtn, "pencil");
+    this.lastNoteReviewBtn = lastNoteTools.createEl("button", {
+      cls: "gp-last-note-btn gp-last-note-review",
+      attr: { type: "button", "aria-label": LAST_NOTE_REVIEW_LABEL },
+    });
+    setIcon(this.lastNoteReviewBtn, "list");
+    // One delegated listener for both buttons, on the row built here (a
+    // reopened view builds a new row, and the old one goes with its node).
+    // `contains`, as the card's: a click lands on the svg.
+    const editBtn = this.lastNoteEditBtn;
+    const reviewBtn = this.lastNoteReviewBtn;
+    this.registerDomEvent(this.lastNoteEl, "click", (evt: MouseEvent) => {
+      const target = evt.target as Node | null;
+      if (editBtn.contains(target)) this.editLastNote();
+      else if (reviewBtn.contains(target)) this.reviewLastNote();
+    });
     this.lastNotePart = new SlotPart(this.lastNoteEl, noteSlot);
     // Two frames: the first paint (a card or a note already showing as the
     // panel opens) lands before motion is allowed.
@@ -686,6 +734,8 @@ export class GentlePomoView extends ItemView {
     this.lastNoteMoveHold = false;
     this.lastNotePaintKey = null;
     this.lastNote = null;
+    this.lastNoteShownDay = null;
+    this.lastNoteFocusEdit = false;
     // A save or a clear may be this task's; the card's open state decides
     // whether this shows. Taken off at unload (register), and a Set, so a
     // reopened view does not add it twice.
@@ -1224,24 +1274,35 @@ export class GentlePomoView extends ItemView {
   }
 
   /**
-   * Show or hide the "Last time" line, and write it, only when what it shows
-   * has moved. Hidden while the focus note card shows in this panel: one note
-   * at a time — the card holds the session just ended, and once the next
-   * focus starts the card closes and this shows the note just written.
+   * Show or hide the note row, and write it, only when what it shows has
+   * moved. The row shows while the focus note is on and the card does not
+   * show in this panel: one note at a time — the card holds the session just
+   * ended, and once the next focus starts (or the card's ✕) the card closes
+   * and this shows the note just written. Its left side is the linked task's
+   * last note when one was found, else the plain "Focus notes" label; the
+   * pencil and Review sessions are there either way.
    */
   private paintLastNote(today: string): void {
     const el = this.lastNoteEl;
     if (!el || !this.lastNoteWhenEl || !this.lastNoteFaceEl || !this.lastNoteTextEl) return;
     const store = this.plugin.focusNotes;
     const cardShowing = store.target !== null && store.cardOpen;
-    const found = this.lastNoteReadKey === null || cardShowing ? null : this.lastNote;
+    const shown = this.plugin.settings.focusNoteEnabled && !cardShowing;
+    const found = !shown || this.lastNoteReadKey === null ? null : this.lastNote;
     const key = JSON.stringify(
-      found === null ? null : [found.sessionId, found.start, found.daysAgo, found.note, today]
+      !shown
+        ? null
+        : found === null
+          ? ["label"]
+          : [found.sessionId, found.start, found.daysAgo, found.day, found.note, today]
     );
     if (key === this.lastNotePaintKey) return;
     this.lastNotePaintKey = key;
     const part = this.lastNotePart;
-    if (found === null) {
+    if (!shown) {
+      // A ✕ whose row never came (the setting went off meanwhile) moves no
+      // focus later, on some other show.
+      this.lastNoteFocusEdit = false;
       if (part) part.hide();
       else el.addClass("gp-hidden");
       return;
@@ -1249,22 +1310,42 @@ export class GentlePomoView extends ItemView {
     const whenEl = this.lastNoteWhenEl;
     const faceEl = this.lastNoteFaceEl;
     const textEl = this.lastNoteTextEl;
-    // Written when the line starts to show, or in the middle of a dip when it
+    // Written when the row starts to show, or in the middle of a dip when it
     // is showing already — never under a fold, where the old words leave.
     const write = () => {
-      const when = lastNoteWhen(moment, found.daysAgo, found.start, found.day);
-      whenEl.setText(`${LAST_NOTE_LABEL} · ${when}`);
-      const { face, text } = found.note;
-      faceEl.toggleClass("gp-hidden", face === null);
-      if (face !== null) {
-        setIcon(faceEl, face);
-        faceEl.setAttribute("aria-label", FACE_LABELS[face]);
+      this.lastNoteShownDay = found === null ? null : found.day;
+      el.toggleClass("gp-last-note-empty", found === null);
+      if (found === null) {
+        whenEl.setText(LAST_NOTE_EMPTY_LABEL);
+        faceEl.addClass("gp-hidden");
+        textEl.addClass("gp-hidden");
+        textEl.setText("");
+        textEl.removeAttribute("title");
+      } else {
+        const when = lastNoteWhen(moment, found.daysAgo, found.start, found.day);
+        whenEl.setText(`${LAST_NOTE_LABEL} · ${when}`);
+        const { face, text } = found.note;
+        faceEl.toggleClass("gp-hidden", face === null);
+        if (face !== null) {
+          setIcon(faceEl, face);
+          faceEl.setAttribute("aria-label", FACE_LABELS[face]);
+        }
+        textEl.toggleClass("gp-hidden", text === "");
+        textEl.setText(text);
+        // The whole note for a pointer: the words are clamped to two lines.
+        if (text === "") textEl.removeAttribute("title");
+        else textEl.setAttribute("title", text);
       }
-      textEl.toggleClass("gp-hidden", text === "");
-      textEl.setText(text);
-      // The whole note for a pointer: the words are clamped to two lines.
-      if (text === "") textEl.removeAttribute("title");
-      else textEl.setAttribute("title", text);
+      // The card's ✕ sent the focus here: to the pencil, once the row is no
+      // longer hidden — a microtask, as the slot writes before it takes the
+      // hidden class off.
+      if (this.lastNoteFocusEdit) {
+        this.lastNoteFocusEdit = false;
+        const editBtn = this.lastNoteEditBtn;
+        queueMicrotask(() => {
+          if (editBtn && !el.classList.contains("gp-hidden")) editBtn.focus();
+        });
+      }
     };
     if (part) {
       part.show(write);
@@ -1272,6 +1353,26 @@ export class GentlePomoView extends ItemView {
       write();
       el.removeClass("gp-hidden");
     }
+  }
+
+  /**
+   * The row's pencil: the card for the last session comes back in this panel
+   * (main.ts chooses the session as the command does), and the caret goes into
+   * its box once it has unfolded in the row's place.
+   */
+  private editLastNote(): void {
+    void this.plugin.reopenFocusNoteCard().then(
+      (opened) => {
+        if (opened) this.focusNoteCard?.focusText();
+      },
+      () => undefined
+    );
+  }
+
+  /** The row's list: Review sessions, on the shown note's day when one shows. */
+  private reviewLastNote(): void {
+    const day = this.lastNoteShownDay;
+    this.plugin.reviewSessions(day === null ? undefined : { date: day });
   }
 
   applySettings() {

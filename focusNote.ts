@@ -214,6 +214,18 @@ export function noteTime(moment: MomentFactory, ms: number): string {
 export const LAST_NOTE_LABEL = "Last time";
 
 /**
+ * The note row's label when no "Last time" note shows (0.7.3): the row is there
+ * whenever the focus note is on and the card is closed, so its two buttons —
+ * the pencil and Review sessions — are always in reach.
+ */
+export const LAST_NOTE_EMPTY_LABEL = "Focus notes";
+/** The note row's two icon buttons: their accessible names (and hover text). */
+export const LAST_NOTE_EDIT_LABEL = "Note for the last session";
+export const LAST_NOTE_REVIEW_LABEL = "Review sessions";
+/** The card's ✕ in the panel. */
+export const FOCUS_NOTE_CLOSE_LABEL = "Close";
+
+/**
  * When the linked task's newest note was, for the "Last time" label:
  * "today" and "yesterday" by the logical day of the log file it was found in
  * (`daysAgo`, as LogManager walks them, "Day starts at" counted), else the
@@ -472,8 +484,9 @@ export class FocusNoteStore {
   get target(): FocusNoteTarget | null {
     return this.state.target;
   }
-  /** True from a counted focus end until the next focus starts. A panel shows
-   *  the card when this, the setting and a target all hold. */
+  /** True from a counted focus end until the next focus starts or the card's
+   *  ✕ (closeCard); the pencil opens it again (openCard). A panel shows the
+   *  card when this, the setting and a target all hold. */
   get cardOpen(): boolean {
     return this.state.cardOpen;
   }
@@ -561,6 +574,29 @@ export class FocusNoteStore {
     if (!this.state.cardOpen) return;
     if (this.host.enabled() && this.isDirty()) this.host.notice(UNSAVED_NOTE_NOTICE);
     this.state = { ...this.state, cardOpen: false };
+    this.changed(false);
+  }
+
+  /**
+   * The card's ✕ (0.7.3): the card goes, and everything it held stays — the
+   * session, the draft and the saved note — so the panel's pencil brings the
+   * words back. No Notice, dirty or not: nothing is lost. A no-op when the
+   * card is not open.
+   */
+  closeCard(): void {
+    if (!this.state.cardOpen) return;
+    this.state = { ...this.state, cardOpen: false };
+    this.changed(false);
+  }
+
+  /**
+   * The panel's pencil (0.7.3, after main.ts has chosen the session): the card
+   * comes back for the target, with its draft as it was. A no-op with no
+   * session, or with the card open already.
+   */
+  openCard(): void {
+    if (this.state.target === null || this.state.cardOpen) return;
+    this.state = { ...this.state, cardOpen: true };
     this.changed(false);
   }
 

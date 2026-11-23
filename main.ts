@@ -35,6 +35,7 @@ import {
 import { deviceStorage } from "./deviceStorage";
 import {
   FOCUS_NOTE_COMMAND_NAME,
+  FOCUS_NOTE_OFF_NOTICE,
   FocusNoteStore,
   NO_SESSION_NOTICE,
   chooseLastSession,
@@ -45,6 +46,7 @@ import { recoveryMessage, savedSessionSeconds } from "./sessionRecovery";
 import { LogManager, resolveLogLink } from "./logManager";
 import { createLogApi, type GentlePomoApi } from "./logApi";
 import { LogTools } from "./logTools";
+import { REVIEW_COMMAND_NAME } from "./reviewSessions";
 import { deriveLogFormatNotice, offerLogFormatNotice } from "./logFormatNotice";
 import { SettingsStore, coerceToDefaults, deriveEndChimes } from "./settingsStore";
 import { logger } from "./logger";
@@ -212,6 +214,8 @@ export default class GentlePomoPlugin extends Plugin {
       noteEdited: (sessionId, note) => {
         this.focusNotes.lineEdited(sessionId, note);
       },
+      // Review sessions (0.7.3) is closed at unload with the other dialogs.
+      dialogs: this.sessionDialogs,
     });
     this.timer = new TimerEngine(this);
     this.api = createLogApi({
@@ -307,10 +311,11 @@ export default class GentlePomoPlugin extends Plugin {
     });
 
     this.addCommand({
+      // Renamed "Review sessions" in 0.7.3; the id stays, so hotkeys survive.
       id: "fix-logged-session",
-      name: "Fix a logged session",
+      name: REVIEW_COMMAND_NAME,
       callback: () => {
-        this.fixSession();
+        this.reviewSessions();
       },
     });
 
@@ -660,9 +665,43 @@ export default class GentlePomoPlugin extends Plugin {
    */
   async openFocusNote(): Promise<void> {
     if (this.focusNoteDialog) return;
+    const chosen = await this.chooseFocusNoteSession(() => !this.unloaded && !this.focusNoteDialog);
+    if (!chosen) return;
+    const dialog = new FocusNoteModal(this.app, this.focusNotes, this.sessionDialogs, () => {
+      if (this.focusNoteDialog === dialog) this.focusNoteDialog = null;
+    });
+    this.focusNoteDialog = dialog;
+    dialog.open();
+  }
+
+  /**
+   * The panel's pencil (0.7.3): the card for "the last session" comes back in
+   * the timer panel — the session openFocusNote's dialog would show, chosen
+   * the same way — with its draft as it was. True when the card is open.
+   */
+  async reopenFocusNoteCard(): Promise<boolean> {
+    if (!this.settings.focusNoteEnabled) {
+      new Notice(FOCUS_NOTE_OFF_NOTICE);
+      return false;
+    }
+    const chosen = await this.chooseFocusNoteSession(() => !this.unloaded);
+    if (!chosen) return false;
+    this.focusNotes.openCard();
+    return true;
+  }
+
+  /**
+   * Make "the last session" the focus note store's target, for the command's
+   * dialog and the panel's pencil alike. Which session is chooseLastSession's
+   * call: this device's own while it is the newest of today's and yesterday's,
+   * else the newest focus line in those files; with none, NO_SESSION_NOTICE
+   * and false. `stillWanted` is asked after each read: false drops the choice
+   * (the plugin unloaded, or a dialog opened meanwhile).
+   */
+  private async chooseFocusNoteSession(stillWanted: () => boolean): Promise<boolean> {
     const store = this.focusNotes;
     const file = await this.logManager.lastLoggedSessionNote();
-    if (this.unloaded || this.focusNoteDialog) return;
+    if (!stillWanted()) return false;
     const dayStartHour = this.settings.dayStartHour;
     const choice = chooseLastSession({
       store: store.target,
@@ -672,7 +711,7 @@ export default class GentlePomoPlugin extends Plugin {
     });
     if (choice.kind === "none") {
       new Notice(NO_SESSION_NOTICE);
-      return;
+      return false;
     }
     if (choice.kind === "file") {
       store.adopt(choice.target, choice.saved);
@@ -684,14 +723,10 @@ export default class GentlePomoPlugin extends Plugin {
         file !== null && file.line.sessionId === target.sessionId
           ? file.note
           : await this.logManager.readSessionNoteFor(target);
-      if (this.unloaded || this.focusNoteDialog) return;
+      if (!stillWanted()) return false;
       store.knowSaved(target.sessionId, note);
     }
-    const dialog = new FocusNoteModal(this.app, store, this.sessionDialogs, () => {
-      if (this.focusNoteDialog === dialog) this.focusNoteDialog = null;
-    });
-    this.focusNoteDialog = dialog;
-    dialog.open();
+    return true;
   }
 
   /** Read-only: old lines, and anything in the log that looks wrong. */
@@ -710,13 +745,18 @@ export default class GentlePomoPlugin extends Plugin {
   }
 
   /** Log a session done away from the timer. */
-  addSession(): Promise<void> {
-    return this.logTools.addSession();
+  async addSession(): Promise<void> {
+    await this.logTools.addSession();
   }
 
-  /** Change or delete one logged session. */
+  /** Change or delete one logged session: Review sessions since 0.7.3. */
   fixSession(): void {
-    this.logTools.fixSession();
+    this.reviewSessions();
+  }
+
+  /** The day-by-day session list (0.7.3). `date`: the day to open on. */
+  reviewSessions(options?: { date?: string }): void {
+    this.logTools.reviewSessions(options);
   }
 
   /** The sessions as a new CSV or JSON Lines file — the command and the settings button. */

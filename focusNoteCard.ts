@@ -3,6 +3,7 @@ import type { App } from "obsidian";
 import { confirmAction } from "./confirmModal";
 import {
   FACE_LABELS,
+  FOCUS_NOTE_CLOSE_LABEL,
   FOCUS_NOTE_HINT,
   NOTE_DRAFT_MAX,
   noteFromInput,
@@ -73,6 +74,13 @@ export interface FocusNoteCardOptions {
    * without it the card shows and hides at once.
    */
   slot?: SlotGroup;
+  /**
+   * The panel's ✕ was pressed (0.7.3), just before the store closes the card:
+   * the panel moves the keyboard focus to its note row's pencil once that row
+   * shows. Called first, as the row may show within closeCard itself (reduced
+   * motion, or a panel not yet armed).
+   */
+  onClose?: () => void;
 }
 
 /**
@@ -106,6 +114,8 @@ export class FocusNoteCard extends Component {
   private readonly textarea: HTMLTextAreaElement;
   private readonly clearBtn: HTMLButtonElement;
   private readonly saveBtn: HTMLButtonElement;
+  /** The panel's ✕ (0.7.3); none in the dialog, which has its own close. */
+  private readonly closeBtn: HTMLButtonElement | null = null;
   /** What sync() last painted from: the DOM is touched only when it moves. */
   private lastKey: string | null = null;
   /** The card's turn in the panel's note slot; null in the dialog. */
@@ -136,6 +146,16 @@ export class FocusNoteCard extends Component {
     this.statusIconEl = status.createSpan({ cls: "gp-note-status-icon gp-hidden" });
     setIcon(this.statusIconEl, "check");
     this.statusTextEl = status.createSpan({ cls: "gp-note-status-text" });
+    // The panel's ✕ (0.7.3), at the row's right end: the card goes, its words
+    // stay, and the note row's pencil brings it back. Icon-only, so its name
+    // is the aria-label. The dialog has its own close and no ✕ here.
+    if (options.surface === "panel") {
+      this.closeBtn = titleRow.createEl("button", {
+        cls: "gp-note-close",
+        attr: { type: "button", "aria-label": FOCUS_NOTE_CLOSE_LABEL },
+      });
+      setIcon(this.closeBtn, "x");
+    }
     // The full line in `title` too: a native tooltip for a task name the
     // ellipsis cuts (an aria-label would replace what a screen reader reads).
     this.sessionEl = header.createDiv("gp-note-session");
@@ -199,6 +219,7 @@ export class FocusNoteCard extends Component {
       }
       if (this.saveBtn.contains(target)) void this.save();
       else if (this.clearBtn.contains(target)) void this.clear();
+      else if (this.closeBtn?.contains(target)) this.close();
     });
     // The card's own DOM, never through the timer's tick.
     this.registerDomEvent(this.textarea, "input", () => {
@@ -330,6 +351,44 @@ export class FocusNoteCard extends Component {
     }
     if (!force && activeDocument.activeElement === this.textarea) return;
     if (this.textarea.value !== draft.text) this.textarea.value = draft.text;
+  }
+
+  /**
+   * The ✕: tell the panel first (it moves the focus to its pencil once the
+   * row shows), then close. The store keeps the draft and says nothing.
+   */
+  private close(): void {
+    this.options.onClose?.();
+    this.store.closeCard();
+  }
+
+  /**
+   * Put the caret in the box once the card shows (0.7.3: the panel's pencil
+   * reopened it). In the panel the card unfolds only after the note row has
+   * folded away, so the focus waits for its turn in the slot; a card that is
+   * hidden again first takes none. Never called on its own: the card takes
+   * focus only when the user asked for it.
+   */
+  focusText(): void {
+    const s = this.store;
+    const wanted =
+      s.target !== null &&
+      (this.options.surface === "modal" || (s.cardOpen && this.options.enabled()));
+    if (!wanted) return;
+    const part = this.slotPart;
+    const out = () => part !== null && (part.current === "hidden" || part.current === "hiding");
+    if (!out()) {
+      this.textarea.focus();
+      return;
+    }
+    // Run as the card starts to show, once it is no longer hidden: a
+    // microtask, as the slot writes before it takes the hidden class off. A
+    // card hidden again first drops the write, and the focus with it.
+    part?.show(() =>
+      queueMicrotask(() => {
+        if (!out()) this.textarea.focus();
+      })
+    );
   }
 
   /** Pressing the pressed face takes it off; at most one is pressed. */

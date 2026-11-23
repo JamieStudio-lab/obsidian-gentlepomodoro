@@ -101,7 +101,8 @@ const quietApp = () => ({
 function mount(
   store: FocusNoteStore,
   surface: "panel" | "modal" = "panel",
-  app: unknown = quietApp()
+  app: unknown = quietApp(),
+  onClose?: () => void
 ) {
   const parent = stubEl("gp-controls");
   const card = new FocusNoteCard(parent as unknown as HTMLElement, store, {
@@ -109,6 +110,7 @@ function mount(
     app: app as never,
     moment,
     enabled: () => enabled,
+    onClose,
   });
   card.load();
   const section = parent.children[0];
@@ -229,6 +231,76 @@ describe("the card's DOM", () => {
     const b = mount(store, "modal");
     expect(a.section.attrs["aria-labelledby"]).not.toBe(b.section.attrs["aria-labelledby"]);
     expect(one(b.section, "gp-note-title").attrs.id).toBe(b.section.attrs["aria-labelledby"]);
+  });
+});
+
+describe("the panel card's ✕ (0.7.3)", () => {
+  it("is an icon button at the end of the title row, in the panel only", () => {
+    const store = new FocusNoteStore(host().h);
+    const panel = mount(store);
+    const close = one(panel.section, "gp-note-close");
+    expect(close.tag).toBe("button");
+    expect(close.attrs).toEqual({ type: "button", "aria-label": "Close" });
+    expect(close.icon).toBe("x");
+    // Last in the title row, after the status.
+    const row = one(panel.section, "gp-note-title-row");
+    expect(row.children[row.children.length - 1]).toBe(close);
+    // The dialog has its own close.
+    const modal = mount(store, "modal");
+    expect(all(modal.section, "gp-note-close")).toEqual([]);
+  });
+
+  it("closes the card, keeping its words, and tells the panel first", () => {
+    const c = host();
+    const store = new FocusNoteStore(c.h);
+    const order: string[] = [];
+    store.onChange(() => order.push("store"));
+    const p = mount(store, "panel", quietApp(), () => order.push("onClose"));
+    store.ended(target());
+    p.type("not saved yet");
+    order.length = 0;
+    p.click(one(p.section, "gp-note-close"));
+    expect(store.cardOpen).toBe(false);
+    expect(p.shown()).toBe(false);
+    expect(store.draft.text).toBe("not saved yet");
+    expect(c.writes).toEqual([]);
+    // onClose before the store moves: the row may show within closeCard.
+    expect(order).toEqual(["onClose", "store"]);
+  });
+
+  it("a click on its svg closes too (delegated, by contains)", () => {
+    const store = new FocusNoteStore(host().h);
+    const p = mount(store);
+    store.ended(target());
+    const close = one(p.section, "gp-note-close");
+    const svg = close.createEl("svg", { cls: "svg-icon" });
+    p.click(svg);
+    expect(store.cardOpen).toBe(false);
+  });
+});
+
+describe("focusText — the pencil reopened the card (0.7.3)", () => {
+  it("puts the caret in the box of a card that shows", () => {
+    const store = new FocusNoteStore(host().h);
+    const p = mount(store);
+    store.ended(target());
+    store.closeCard();
+    store.openCard();
+    p.card.focusText();
+    expect(stubFocus.el).toBe(p.textarea);
+  });
+
+  it("takes no focus for a card that does not show", () => {
+    const store = new FocusNoteStore(host().h);
+    const p = mount(store);
+    store.ended(target());
+    store.closeCard();
+    p.card.focusText();
+    expect(stubFocus.el).toBeNull();
+    enabled = false;
+    store.openCard();
+    p.card.focusText();
+    expect(stubFocus.el).toBeNull();
   });
 });
 
@@ -846,8 +918,10 @@ describe("the card's source", () => {
     expect(card).toMatch(/this\.seed\(change\.reseed\);\s*this\.sync\(\);/);
   });
 
-  it("never moves focus on its own", () => {
-    expect(card).not.toMatch(/\.focus\(/);
+  it("never moves focus on its own: only focusText does, which the pencil calls", () => {
+    expect(card.match(/\.focus\(/g)).toHaveLength(2);
+    const focusText = callbackBody(card, "\n  focusText(): void {");
+    expect(focusText.match(/\.focus\(/g)).toHaveLength(2);
   });
 });
 

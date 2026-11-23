@@ -27,7 +27,6 @@ import {
   SESSION_KIND_OPTIONS,
   SESSION_STATUS_OPTIONS,
   sessionTaskLabel,
-  type LoggedLine,
   type SessionForm,
   type SessionKind,
   type SessionStatus,
@@ -58,8 +57,8 @@ export interface SessionFormOptions {
 export type SessionFormAnswer = { action: "save"; form: SessionForm } | { action: "delete" } | null;
 
 /**
- * The session dialog for "Add a session" and "Fix a logged session" (0.6.9,
- * C6). Resolves with the values on Save, "delete" on Delete — the caller asks
+ * The session dialog for "Add a session" and "Edit session" (0.6.9, C6;
+ * opened from a row of Review sessions since 0.7.3). Resolves with the values on Save, "delete" on Delete — the caller asks
  * before deleting — and null on every other way out, Esc and a click outside
  * included, so the promise always settles.
  */
@@ -87,6 +86,8 @@ class SessionFormModal extends Modal {
 
   override onOpen(): void {
     const form = this.form;
+    // For styles.css's placement of the close ✕ on the title's line.
+    this.modalEl.addClass("gp-session-modal");
     this.titleEl.setText(this.options.title);
 
     new Setting(this.contentEl).setName("Kind").addDropdown((dropdown) => {
@@ -301,91 +302,6 @@ class SessionTaskModal extends FuzzySuggestModal<SessionTaskChoice | null> {
   }
 }
 
-export interface PickSessionOptions {
-  /** The day the list opens on, YYYY-MM-DD. */
-  date: string;
-  /** That day's session lines, or null when it has no log. */
-  sessionsOn: (date: string) => Promise<LoggedLine[] | null>;
-  describe: (line: LoggedLine) => string;
-  pick: (date: string, line: LoggedLine) => void;
-}
-
-/**
- * "Fix a logged session", step one: a day, and its sessions to choose from.
- * The list follows the date box once it holds a whole date.
- */
-export class PickSessionModal extends Modal {
-  private listEl: HTMLElement | null = null;
-  // A newer date typed while a day's log was being read wins.
-  private generation = 0;
-
-  constructor(
-    app: App,
-    private readonly options: PickSessionOptions
-  ) {
-    super(app);
-  }
-
-  override onOpen(): void {
-    this.titleEl.setText("Fix a logged session");
-    new Setting(this.contentEl)
-      .setName("Date")
-      .setDesc("The day's log to open.")
-      .addText((text) =>
-        text
-          .setPlaceholder("2026-10-02")
-          .setValue(this.options.date)
-          .onChange((value) => {
-            const date = value.trim();
-            if (/^\d{4}-\d{2}-\d{2}$/.test(date)) void this.show(date);
-          })
-      );
-    this.listEl = this.contentEl.createDiv();
-    void this.show(this.options.date);
-  }
-
-  private async show(date: string): Promise<void> {
-    const generation = ++this.generation;
-    // A read that fails (a file still syncing, a locked file) must say so: show
-    // runs with `void`, so a rejection here would leave the list blank, or
-    // still showing the day typed before, with nothing said.
-    let lines: LoggedLine[] | null;
-    let failed = false;
-    try {
-      lines = await this.options.sessionsOn(date);
-    } catch (e) {
-      logger.warn(`Could not read the log for ${date}`, e);
-      lines = null;
-      failed = true;
-    }
-    const list = this.listEl;
-    if (generation !== this.generation || list === null) return;
-    list.empty();
-    if (failed) {
-      list.createEl("p", { text: `The log for ${date} couldn't be opened.` });
-      return;
-    }
-    if (lines === null || lines.length === 0) {
-      list.createEl("p", { text: `No sessions logged on ${date}.` });
-      return;
-    }
-    for (const line of lines) {
-      new Setting(list).setName(this.options.describe(line)).addButton((button) =>
-        button.setButtonText("Edit").onClick(() => {
-          this.close();
-          this.options.pick(date, line);
-        })
-      );
-    }
-  }
-
-  override onClose(): void {
-    this.generation++;
-    this.listEl = null;
-    this.contentEl.empty();
-  }
-}
-
 export interface ExportFormOptions {
   /** The values the dialog opens with. Never written to: the dialog edits a copy. */
   form: ExportForm;
@@ -422,6 +338,7 @@ class ExportFormModal extends Modal {
 
   override onOpen(): void {
     const form = this.form;
+    this.modalEl.addClass("gp-session-modal");
     this.titleEl.setText("Export sessions");
     let days: DropdownComponent | null = null;
     let fromText: TextComponent | null = null;
