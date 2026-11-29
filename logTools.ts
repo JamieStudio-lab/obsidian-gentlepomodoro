@@ -43,10 +43,14 @@ import {
   loggedLines,
   newSessionForm,
   noteSlot,
+  doneTaskWindow,
   replaceSessionLine,
   sessionFromForm,
+  sessionTaskChoices,
   type LoggedLine,
   type SessionForm,
+  type SessionTask,
+  type SessionTaskChoice,
 } from "./logEditor";
 import {
   EXPORT_BUSY_NOTICE,
@@ -101,11 +105,10 @@ import {
   type ExportFormOptions,
   type SessionFormAnswer,
   type SessionFormOptions,
-  type SessionTaskChoice,
 } from "./sessionModals";
-import { loadTasks } from "./taskLoader";
-import { resolveTaskScope, resolveTaskSource } from "./taskScope";
-import type { GentlePomoSettings } from "./types";
+import { findLoggedTask, loadTasks } from "./taskLoader";
+import { resolveTaskSource, sessionTaskScope } from "./taskScope";
+import type { GentlePomoSettings, TaskItem } from "./types";
 
 declare const moment: MomentFactory;
 
@@ -1007,22 +1010,45 @@ export class LogTools {
     return "done";
   }
 
-  /** The tasks the timer's picker would offer now, for the dialog's task button. */
-  async taskChoices(): Promise<SessionTaskChoice[]> {
+  /**
+   * The session dialog's task rows, read when its Task button is pressed
+   * (0.7.3). The open tasks the timer's picker would offer — from the tasks
+   * folder whenever one is set (sessionTaskScope) — then the tasks ticked
+   * from the form's `date` to 30 days after it (doneTaskWindow), with the
+   * session's own task (`current`) first whatever became of it.
+   *
+   * A note that cannot be read leaves the list short and is said in the
+   * console: the session's own task must still be offered.
+   */
+  async taskChoices(
+    options: { date?: string; current?: SessionTask | null } = {}
+  ): Promise<SessionTaskChoice[]> {
     const settings = this.host.settings();
+    const app = this.host.app;
     const source = resolveTaskSource(settings.taskSource);
-    const scope = resolveTaskScope(this.host.app.workspace, source, settings.tasksPath);
-    const tasks = await loadTasks(this.host.app, {
-      scope,
-      limitDays: settings.taskSelectorDays,
-      includeUndated: scope.kind === "notes",
-    });
-    // The timer's own name for a task (cleanText, tags kept): the reviews
-    // take a session's area from the tag in the logged name.
-    return tasks.map((task) => ({
-      task: { name: task.cleanText, path: task.path, id: task.taskId },
-      label: task.displayText,
-    }));
+    const scope = sessionTaskScope(app.workspace, source, settings.tasksPath);
+    const current = options.current ?? null;
+    let tasks: TaskItem[] = [];
+    try {
+      tasks = await loadTasks(app, {
+        scope,
+        limitDays: settings.taskSelectorDays,
+        includeUndated: scope.kind === "notes",
+        doneBetween: options.date === undefined ? null : doneTaskWindow(options.date),
+      });
+    } catch (e) {
+      logger.warn("Could not read the tasks for the session dialog", e);
+    }
+    let found: TaskItem | null = null;
+    const path = current?.path;
+    if (current !== null && path !== undefined) {
+      try {
+        found = await findLoggedTask(app, { name: current.name, path, id: current.id });
+      } catch (e) {
+        logger.warn("Could not read the session's own task", e);
+      }
+    }
+    return sessionTaskChoices(tasks, current, found);
   }
 
   private askForm(options: SessionFormOptions): Promise<SessionFormAnswer> {
@@ -1050,7 +1076,7 @@ export class LogTools {
       form,
       submitText: "Add",
       canDelete: false,
-      tasks: () => this.taskChoices(),
+      tasks: (form) => this.taskChoices({ date: form.date }),
       endText: (form) => formEndText(form, toMoment),
       check: (form) => {
         const built = sessionFromForm(form, { toMoment, nowMs: Date.now() });
@@ -1282,7 +1308,9 @@ export class LogTools {
       submitText: "Save",
       canDelete: true,
       noteHint: noteParts.hint,
-      tasks: () => this.taskChoices(),
+      // The line's own task, not the form's: after another pick it is still
+      // the row that puts the task back as it was.
+      tasks: (form) => this.taskChoices({ date: form.date, current: initial.task }),
       endText: (form) => formEndText(form, toMoment, { line, initial }),
       check: (form) => {
         const result = edit(form);

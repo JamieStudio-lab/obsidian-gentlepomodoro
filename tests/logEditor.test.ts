@@ -34,6 +34,15 @@ import {
   setSessionNote,
   type FocusNote,
 } from "../logLine";
+import {
+  DONE_TASK_WINDOW_DAYS,
+  doneTaskWindow,
+  sessionTaskChoices,
+  sessionTaskDetail,
+  sessionTaskSearchText,
+  type SessionTask as PickedTask,
+} from "../logEditor";
+import type { TaskItem } from "../types";
 import type { MomentLike } from "../momentTypes";
 import { offsetAt } from "./logTail";
 
@@ -1502,6 +1511,189 @@ describe("the end the session dialog shows (formEndText, 0.7.3)", () => {
       expect(formEndText({ ...opened, minutes: "30" }, toMoment, { line, initial: opened })).toBe(
         `Ends ${clock(9, 30)}`
       );
+    });
+  });
+});
+
+describe("the session dialog's task rows (0.7.3)", () => {
+  /** A task line as loadTasks hands it over. */
+  const item = (path: string, text: string, set: Partial<TaskItem> = {}): TaskItem => {
+    const clean = text.replace(/\s*(?:[⏳📅✅]\s*\d{4}-\d{2}-\d{2}|🆔\s*\w+)/gu, "").trim();
+    return {
+      text,
+      cleanText: clean,
+      displayText: clean.replace(/\s*#\S+/gu, ""),
+      status: "todo",
+      path,
+      scheduled: /⏳\s*(\S+)/u.exec(text)?.[1] ?? null,
+      due: /📅\s*(\S+)/u.exec(text)?.[1] ?? null,
+      effectiveDateStr: null,
+      taskId: /🆔\s*(\w+)/u.exec(text)?.[1],
+      ...set,
+    };
+  };
+  const done = (path: string, text: string): TaskItem =>
+    item(path, text, { status: "done", doneDate: /✅\s*(\S+)/u.exec(text)?.[1] });
+
+  describe("doneTaskWindow", () => {
+    it("runs from the session's date to 30 days after it, by the calendar", () => {
+      expect(DONE_TASK_WINDOW_DAYS).toBe(30);
+      expect(doneTaskWindow("2026-10-02")).toEqual({ from: "2026-10-02", to: "2026-11-01" });
+      expect(doneTaskWindow("2026-12-15")).toEqual({ from: "2026-12-15", to: "2027-01-14" });
+      expect(doneTaskWindow("2028-02-01")).toEqual({ from: "2028-02-01", to: "2028-03-02" });
+      expect(doneTaskWindow(" ٢٠٢٦-١٠-٠٢ ")).toEqual({ from: "2026-10-02", to: "2026-11-01" });
+    });
+
+    it("is null for a Date that is not one", () => {
+      for (const bad of ["", "yesterday", "2026-10-2", "2026-02-31", "2026-13-01", "02/10/2026"]) {
+        expect(doneTaskWindow(bad)).toBeNull();
+      }
+    });
+  });
+
+  const OPEN = item("Projects/Garden.md", "Plant the tulips #task/garden ⏳ 2026-10-12 🆔 t9k2xq");
+  const DUE = item("Projects/Home.md", "Call the plumber #task/home 📅 2026-10-03");
+  const DONE = done("Projects/Home.md", "Sweep the porch #task/home ⏳ 2026-10-01 ✅ 2026-10-02");
+  const PLAIN = item("Inbox.md", "Buy stamps");
+
+  it("lists the tasks as loaded, each with the timer's own name, its note and its date", () => {
+    expect(sessionTaskChoices([OPEN, DUE, PLAIN, DONE], null, null)).toEqual([
+      {
+        // The name keeps its tag: the reviews take a session's area from it.
+        task: { name: "Plant the tulips #task/garden", path: "Projects/Garden.md", id: "t9k2xq" },
+        label: "Plant the tulips",
+        note: "Garden",
+        date: "scheduled 2026-10-12",
+        done: false,
+        current: false,
+      },
+      {
+        task: { name: "Call the plumber #task/home", path: "Projects/Home.md", id: undefined },
+        label: "Call the plumber",
+        note: "Home",
+        date: "due 2026-10-03",
+        done: false,
+        current: false,
+      },
+      {
+        task: { name: "Buy stamps", path: "Inbox.md", id: undefined },
+        label: "Buy stamps",
+        note: "Inbox",
+        date: "",
+        done: false,
+        current: false,
+      },
+      {
+        task: { name: "Sweep the porch #task/home", path: "Projects/Home.md", id: undefined },
+        label: "Sweep the porch",
+        note: "Home",
+        // The done date, not the day it was planned for.
+        date: "done 2026-10-02",
+        done: true,
+        current: false,
+      },
+    ]);
+  });
+
+  it("reads a row's second line and its search text from the note and the date", () => {
+    const [open, , plain] = sessionTaskChoices([OPEN, DUE, PLAIN], null, null);
+    expect(sessionTaskDetail(open)).toBe("Garden · scheduled 2026-10-12");
+    expect(sessionTaskDetail(plain)).toBe("Inbox");
+    expect(sessionTaskDetail({ ...plain, note: "" })).toBe("");
+    // Typing a note's name finds its tasks; the date is not searched.
+    expect(sessionTaskSearchText(open)).toBe("Plant the tulips Garden");
+    expect(sessionTaskSearchText({ ...plain, note: "" })).toBe("Buy stamps");
+    expect(sessionTaskSearchText(null)).toBe("No task");
+  });
+
+  describe("the session's own task", () => {
+    it("comes first, as the line has it, and is the very object the form holds", () => {
+      const current: PickedTask = { name: "Old name #task/home", path: "Projects/Home.md" };
+      const found = done("Projects/Home.md", "Old name, edited since #task/home ✅ 2026-09-01");
+      const choices = sessionTaskChoices([OPEN, DUE], current, found);
+      expect(choices.map((c) => [c.label, c.current])).toEqual([
+        ["Old name", true],
+        ["Plant the tulips", false],
+        ["Call the plumber", false],
+      ]);
+      // Picking it changes nothing on the line: name, path and ID as logged.
+      expect(choices[0].task).toBe(current);
+      expect(choices[0]).toMatchObject({ note: "Home", date: "done 2026-09-01", done: true });
+    });
+
+    it("is offered as logged when its note or its line is gone", () => {
+      const current: PickedTask = { name: "Gone #task/x", path: "Old/Gone note.md", id: "g0ne01" };
+      expect(sessionTaskChoices([OPEN], current, null)[0]).toEqual({
+        task: current,
+        label: "Gone",
+        note: "Gone note",
+        date: "",
+        done: false,
+        current: true,
+      });
+    });
+
+    it("is never listed twice: a 🆔 task by its ID", () => {
+      const current: PickedTask = { name: "Tulips, as logged", path: OPEN.path, id: "t9k2xq" };
+      const choices = sessionTaskChoices([OPEN, DUE], current, OPEN);
+      expect(choices.map((c) => c.label)).toEqual(["Tulips, as logged", "Call the plumber"]);
+    });
+
+    it("keeps another copy of a 🆔 task copied forward, and the same 🆔 in another note", () => {
+      const ticked = done(OPEN.path, "Plant the tulips, first try 🆔 t9k2xq ✅ 2026-10-02");
+      const elsewhere = item("Projects/Other.md", OPEN.text);
+      const current: PickedTask = {
+        name: "Plant the tulips, first try",
+        path: OPEN.path,
+        id: "t9k2xq",
+      };
+      const choices = sessionTaskChoices([OPEN, elsewhere, ticked], current, ticked);
+      expect(choices.map((c) => [c.label, c.note, c.current])).toEqual([
+        ["Plant the tulips, first try", "Garden", true],
+        ["Plant the tulips", "Garden", false],
+        ["Plant the tulips", "Other", false],
+      ]);
+    });
+
+    it("is never listed twice: a task without a 🆔 by its note and its line's key", () => {
+      // The line as loaded carries a count the found one lacks: one task (taskLineKey).
+      const counted = item(DUE.path, "Call the plumber #task/home 🍅 3 📅 2026-10-03");
+      const sameTextElsewhere = item("Projects/Flat.md", DUE.text);
+      const current: PickedTask = { name: "Call the plumber #task/home", path: DUE.path };
+      const choices = sessionTaskChoices([counted, sameTextElsewhere, PLAIN], current, DUE);
+      expect(choices.map((c) => [c.label, c.note, c.current])).toEqual([
+        ["Call the plumber", "Home", true],
+        ["Call the plumber", "Flat", false],
+        ["Buy stamps", "Inbox", false],
+      ]);
+    });
+
+    it("does not take a 🆔 task for one without, though their words agree", () => {
+      const withId = item(DUE.path, "Call the plumber #task/home 📅 2026-10-03 🆔 plm001");
+      const current: PickedTask = { name: "Call the plumber #task/home", path: DUE.path };
+      expect(sessionTaskChoices([withId], current, DUE)).toHaveLength(2);
+    });
+
+    it("with its line not found, drops only a listed line that would save the very same task", () => {
+      const current: PickedTask = { name: "Call the plumber #task/home", path: DUE.path };
+      const other = item(DUE.path, "Call the plumber back #task/home 📅 2026-10-03");
+      const withId = item(DUE.path, "Call the plumber #task/home 🆔 plm001");
+      const choices = sessionTaskChoices([DUE, other, withId], current, null);
+      expect(choices.map((c) => [c.task.name, c.task.id, c.current])).toEqual([
+        ["Call the plumber #task/home", undefined, true],
+        ["Call the plumber back #task/home", undefined, false],
+        ["Call the plumber #task/home", "plm001", false],
+      ]);
+    });
+
+    it("has no row of its own for a line logged without a task", () => {
+      // No path is no task, whatever the name says (F36): the picker's first row is that.
+      for (const unlinked of [{ name: "No Task" }, { name: "Thinking, typed by hand" }, null]) {
+        expect(sessionTaskChoices([PLAIN], unlinked, null).map((c) => c.current)).toEqual([false]);
+      }
+      // A task that is NAMED "No Task" is linked, and has its row.
+      const named = sessionTaskChoices([], { name: "No Task", path: "Inbox.md" }, null);
+      expect(named.map((c) => [c.label, c.note, c.current])).toEqual([["No Task", "Inbox", true]]);
     });
   });
 });

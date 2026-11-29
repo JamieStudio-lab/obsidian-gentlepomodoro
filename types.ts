@@ -235,4 +235,8 @@ export interface TaskItem {
   // it — the picker lifts those into their own group so changing the scope can
   // never look as though the link was dropped.
   pinned?: boolean;
+  // The ✅ date of a done task. Only a caller that asks for done tasks gets
+  // one (loadTasks' doneBetween, findLoggedTask): the timer panel's picker
+  // lists open tasks only.
+  doneDate?: string;
 }

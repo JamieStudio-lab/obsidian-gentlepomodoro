@@ -4477,6 +4477,52 @@ body.is-phone .gp-session-field {
   white-space: nowrap;
 }
 
+/* The task picker's rows (0.7.3): the task's text over its note's name and
+   date, and a "Current" or "Done" tag at the right. Two tasks with the same
+   text in two notes are told apart by the second line. Both lines are cut
+   with an ellipsis, which needs the text column to be allowed to shrink
+   (min-width: 0); the whole name is the row's `title`. */
+.suggestion-item.gp-session-task-item {
+  display: flex;
+  align-items: center;
+  gap: var(--gp-space-5);
+}
+
+.gp-session-task-text {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.gp-session-task-title,
+.gp-session-task-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gp-session-task-detail {
+  margin-top: var(--gp-space-1);
+  color: var(--text-muted);
+  font-size: var(--gp-text-caption);
+}
+
+/* A ticked task is still a full choice, so its text is dimmed one step and
+   no more: the tag says why. */
+.gp-session-task-item.is-done .gp-session-task-title {
+  color: var(--text-muted);
+}
+
+.gp-session-task-tag {
+  flex: 0 0 auto;
+  padding: var(--gp-space-1) var(--gp-space-4);
+  border-radius: var(--gp-radius-pill);
+  background-color: var(--background-modifier-hover);
+  color: var(--text-muted);
+  font-size: var(--gp-text-micro);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
 /* A break's Task and Status rows (syncKind). Three classes, over the
    .setting-item display app.css gives them. */
 .modal.gp-session-modal .gp-hidden {

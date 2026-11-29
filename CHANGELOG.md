@@ -90,6 +90,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   step darker, for contrast.
 - **Touch sizes.** In Review sessions on a phone or tablet, the note editor's
   **Cancel** and **Save** and a row's **⋯** and pencil are 44px tall.
+- **The task list in the session form** fits an old session better. It also
+  offers tasks finished up to 30 days after the session's date, marked as
+  done. The session's own task is always first, marked **Current**. Each row
+  shows the task's note and date, and typing matches the note's name too. When
+  a tasks folder is set, this list reads from it whatever the task source
+  setting is. The timer panel's own list is unchanged.
 - A session logged in a file named in another script's digits can be read, but
   changes to it are refused ("line changed") until **Convert old log lines**
   renames the file.

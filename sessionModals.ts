@@ -1,5 +1,5 @@
 import { FuzzySuggestModal, Modal, Setting, setIcon } from "obsidian";
-import type { App, DropdownComponent, TextComponent } from "obsidian";
+import type { App, DropdownComponent, FuzzyMatch, TextComponent } from "obsidian";
 import { markDestructive } from "./confirmModal";
 import { FACE_LABELS, FOCUS_NOTE_PROMPTS, NOTE_DRAFT_MAX } from "./focusNote";
 import {
@@ -25,20 +25,22 @@ import {
 import { logger } from "./logger";
 import {
   SESSION_KIND_OPTIONS,
+  SESSION_NO_TASK_TEXT,
   SESSION_STATUS_OPTIONS,
+  SESSION_TASK_CURRENT_TAG,
+  SESSION_TASK_DONE_TAG,
+  sessionTaskDetail,
   sessionTaskLabel,
+  sessionTaskSearchText,
   sessionTaskTitle,
   type SessionForm,
   type SessionKind,
   type SessionStatus,
   type SessionTask,
+  type SessionTaskChoice,
 } from "./logEditor";
 
-/** A task the dialog can pick, with the text the picker lists it by. */
-export interface SessionTaskChoice {
-  task: SessionTask;
-  label: string;
-}
+export type { SessionTaskChoice };
 
 export interface SessionFormOptions {
   title: string;
@@ -47,8 +49,10 @@ export interface SessionFormOptions {
   submitText: string;
   /** Offer Delete (a logged session). */
   canDelete: boolean;
-  /** The tasks to pick from, read when the picker opens. */
-  tasks: () => Promise<SessionTaskChoice[]>;
+  /** The tasks to pick from, read when the Task button is pressed, for the
+   *  values the form holds then (a copy: its Date decides which finished
+   *  tasks are offered). */
+  tasks: (form: SessionForm) => Promise<SessionTaskChoice[]>;
   /** Why these values cannot be saved, or null. Checked before the dialog closes. */
   check: (form: SessionForm) => string | null;
   /** One plain line in place of the focus note box, for a focus that can't take a note. */
@@ -123,7 +127,7 @@ class SessionFormModal extends Modal {
       show(form.task);
       button.onClick(() => {
         void this.options
-          .tasks()
+          .tasks({ ...form })
           // A note that cannot be read leaves the list short, not the dialog stuck.
           .catch((e: unknown) => {
             logger.warn("Could not list the tasks for the session dialog", e);
@@ -334,7 +338,12 @@ class SessionFormModal extends Modal {
   }
 }
 
-/** The dialog's task picker: "No task", then the tasks the timer's picker would list. */
+/**
+ * The dialog's task picker: "No task", then the rows logEditor's
+ * sessionTaskChoices gives, in its order. A row is the task's text over its
+ * note's name and date, with a "Current" or "Done" tag at the right; typing
+ * matches the text and the note's name.
+ */
 class SessionTaskModal extends FuzzySuggestModal<SessionTaskChoice | null> {
   constructor(
     app: App,
@@ -350,7 +359,31 @@ class SessionTaskModal extends FuzzySuggestModal<SessionTaskChoice | null> {
   }
 
   override getItemText(choice: SessionTaskChoice | null): string {
-    return choice === null ? "No task" : choice.label;
+    return sessionTaskSearchText(choice);
+  }
+
+  override renderSuggestion(match: FuzzyMatch<SessionTaskChoice | null>, el: HTMLElement): void {
+    const choice = match.item;
+    el.addClass("gp-session-task-item");
+    const text = el.createDiv("gp-session-task-text");
+    const title = text.createDiv("gp-session-task-title");
+    if (choice === null) {
+      title.setText(SESSION_NO_TASK_TEXT);
+      return;
+    }
+    title.setText(choice.label);
+    // The whole text, which the row may cut short. `title`, so the row's
+    // accessible name stays the text it shows (DESIGN.md entry 9).
+    el.setAttr("title", choice.task.name);
+    const detail = sessionTaskDetail(choice);
+    if (detail !== "") text.createDiv({ cls: "gp-session-task-detail", text: detail });
+    if (choice.done) el.addClass("is-done");
+    const tag = choice.current
+      ? SESSION_TASK_CURRENT_TAG
+      : choice.done
+        ? SESSION_TASK_DONE_TAG
+        : null;
+    if (tag !== null) el.createSpan({ cls: "gp-session-task-tag", text: tag });
   }
 
   override onChooseItem(choice: SessionTaskChoice | null): void {

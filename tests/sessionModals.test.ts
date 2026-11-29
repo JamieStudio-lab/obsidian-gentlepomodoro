@@ -8,6 +8,7 @@ import {
   Modal,
   Platform,
   clickEl,
+  stubEl,
   type ModalContent,
   type RecordedComponent,
   type StubEl,
@@ -358,15 +359,18 @@ describe("the session dialog", () => {
       path: "Docs.md",
       id: "d0c5",
     };
-    const choices: SessionTaskChoice[] = [{ task, label: "Write docs" }];
+    const choices: SessionTaskChoice[] = [
+      { task, label: "Write docs", note: "Docs", date: "", done: false, current: false },
+    ];
     const d = open({ tasks: () => Promise.resolve(choices) });
     d.field("Task").click?.();
     await new Promise((resolve) => setTimeout(resolve, 0));
     const picker = FuzzySuggestModal.opened;
     if (!picker) throw new Error("the picker did not open");
+    // Typing matches the task's text and its note's name.
     expect(picker.getItems().map((item) => picker.getItemText(item))).toEqual([
       "No task",
-      "Write docs",
+      "Write docs Docs",
     ]);
     picker.onChooseItem(choices[0]);
     // Shown as the picker lists it; the name that is saved keeps its tag (below).
@@ -378,6 +382,204 @@ describe("the session dialog", () => {
     picker.onChooseItem(choices[0]);
     d.button("Add").click?.();
     await expect(d.answer).resolves.toMatchObject({ action: "save", form: { task } });
+  });
+
+  describe("the task list (0.7.3)", () => {
+    const row = (
+      label: string,
+      set: Partial<SessionTaskChoice> = {},
+      task: SessionTask = { name: `${label} #task/x`, path: `${set.note ?? "Inbox"}.md` }
+    ): SessionTaskChoice => ({
+      task,
+      label,
+      note: "Inbox",
+      date: "",
+      done: false,
+      current: false,
+      ...set,
+    });
+    type Picker = {
+      getItems(): (SessionTaskChoice | null)[];
+      getItemText(choice: SessionTaskChoice | null): string;
+      renderSuggestion(match: { item: SessionTaskChoice | null; match: unknown }, el: StubEl): void;
+      onChooseItem(choice: SessionTaskChoice | null): void;
+    };
+    const press = async (d: ReturnType<typeof open>): Promise<Picker> => {
+      d.field("Task").click?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const picker = FuzzySuggestModal.opened;
+      if (!picker) throw new Error("the picker did not open");
+      return picker as unknown as Picker;
+    };
+    /** A row as drawn: its classes, hover text, and each part's tag, class and text. */
+    const drawn = (picker: Picker, choice: SessionTaskChoice | null) => {
+      const el = stubEl("suggestion-item");
+      picker.renderSuggestion({ item: choice, match: { score: 0, matches: [] } }, el);
+      const parts = (node: StubEl): unknown[] =>
+        node.children.map((c) => [c.tag, c.classes.join(" "), c.text, ...parts(c)]);
+      return { classes: el.classes, title: el.attrs.title, parts: parts(el) };
+    };
+
+    it("reads the tasks when the button is pressed, for the Date the form holds then", async () => {
+      const asked: SessionForm[] = [];
+      const d = open({
+        tasks: (form) => {
+          asked.push(form);
+          return Promise.resolve([]);
+        },
+      });
+      // Not as the dialog opens: nothing is read until the list is wanted.
+      expect(asked).toEqual([]);
+      d.type("Date", "2026-09-24");
+      await press(d);
+      expect(asked.map((form) => form.date)).toEqual(["2026-09-24"]);
+      d.type("Date", "2026-09-25");
+      await press(d);
+      expect(asked.map((form) => form.date)).toEqual(["2026-09-24", "2026-09-25"]);
+      // A copy: the list's reader cannot change the form.
+      asked[1].date = "1999-01-01";
+      d.button("Add").click?.();
+      await expect(d.answer).resolves.toMatchObject({ form: { date: "2026-09-25" } });
+    });
+
+    it("lists No task first, then the rows in the order given", async () => {
+      const rows = [
+        row("Mine", { current: true, done: true }),
+        row("Open", { note: "Garden" }),
+        row("Ticked", { done: true }),
+      ];
+      const picker = await press(open({ tasks: () => Promise.resolve(rows) }));
+      expect(picker.getItems()).toEqual([null, ...rows]);
+      expect(picker.getItems().map((item) => picker.getItemText(item))).toEqual([
+        "No task",
+        "Mine Inbox",
+        "Open Garden",
+        "Ticked Inbox",
+      ]);
+    });
+
+    it("draws a row as the task's text over its note and date", async () => {
+      const picker = await press(open());
+      const open1 = row("Plant the tulips", { note: "Garden", date: "scheduled 2026-10-12" });
+      expect(drawn(picker, open1)).toEqual({
+        classes: ["suggestion-item", "gp-session-task-item"],
+        // The whole name as it is saved, which the row may cut short. `title`
+        // only: an aria-label would replace the text the row shows.
+        title: "Plant the tulips #task/x",
+        parts: [
+          [
+            "div",
+            "gp-session-task-text",
+            "",
+            ["div", "gp-session-task-title", "Plant the tulips"],
+            ["div", "gp-session-task-detail", "Garden · scheduled 2026-10-12"],
+          ],
+        ],
+      });
+    });
+
+    it("tells two tasks of the same text apart by their notes", async () => {
+      const picker = await press(open());
+      const detail = (choice: SessionTaskChoice) =>
+        (drawn(picker, choice).parts[0] as unknown[][])[4]?.[2];
+      expect(detail(row("Review draft", { note: "Paper A" }))).toBe("Paper A");
+      expect(detail(row("Review draft", { note: "Paper B", date: "due 2026-10-05" }))).toBe(
+        "Paper B · due 2026-10-05"
+      );
+      // No second line at all for a task with no note and no date.
+      expect(drawn(picker, row("By hand", { note: "" })).parts).toEqual([
+        ["div", "gp-session-task-text", "", ["div", "gp-session-task-title", "By hand"]],
+      ]);
+    });
+
+    it("tags the session's own task Current and a finished one Done", async () => {
+      const picker = await press(open());
+      const tag = (choice: SessionTaskChoice) => {
+        const { classes, parts } = drawn(picker, choice);
+        return [classes.includes("is-done"), ...parts.slice(1)];
+      };
+      expect(tag(row("Open"))).toEqual([false]);
+      expect(tag(row("Ticked", { done: true }))).toEqual([
+        true,
+        ["span", "gp-session-task-tag", "Done"],
+      ]);
+      expect(tag(row("Mine", { current: true }))).toEqual([
+        false,
+        ["span", "gp-session-task-tag", "Current"],
+      ]);
+      // One tag: that it is the session's own says more than that it is ticked.
+      expect(tag(row("Mine, ticked", { current: true, done: true }))).toEqual([
+        true,
+        ["span", "gp-session-task-tag", "Current"],
+      ]);
+    });
+
+    it("draws No task as one plain line", async () => {
+      const picker = await press(open());
+      expect(drawn(picker, null)).toEqual({
+        classes: ["suggestion-item", "gp-session-task-item"],
+        title: undefined,
+        parts: [["div", "gp-session-task-text", "", ["div", "gp-session-task-title", "No task"]]],
+      });
+    });
+
+    it("saves the picked row's task exactly: name with its tag, path and ID", async () => {
+      const own: SessionTask = { name: "As logged #task/old", path: "Gone.md", id: "old001" };
+      const other: SessionTask = { name: "Other #task/new", path: "Notes/New.md", id: undefined };
+      const rows = [row("As logged", { current: true }, own), row("Other", { done: true }, other)];
+      const d = open({ form: { ...FORM, task: own }, tasks: () => Promise.resolve(rows) });
+      const picker = await press(d);
+      picker.onChooseItem(rows[1]);
+      expect(d.taskTitle()).toBe("Other #task/new");
+      picker.onChooseItem(rows[0]);
+      d.button("Add").click?.();
+      const answer = await d.answer;
+      expect(answer).toEqual({ action: "save", form: { ...FORM, task: own } });
+      // The Current row hands back the line's own task, not a copy re-read from a note.
+      expect(answer?.action === "save" && answer.form.task).toBe(own);
+    });
+
+    describe("styles.css", () => {
+      const css = readFileSync(resolve(__dirname, "../styles.css"), "utf8");
+      const rule = (selector: string): string[] => {
+        // The last one: the detail line is also named in the rule it shares
+        // with the title, which comes first.
+        const at = css.lastIndexOf(`\n${selector} {\n`);
+        if (at === -1) throw new Error(`no rule ${selector}`);
+        const start = css.indexOf("{", at);
+        return css
+          .slice(start + 1, css.indexOf("}", start))
+          .split(";")
+          .map((d) => d.trim())
+          .filter((d) => d !== "");
+      };
+
+      it("lets the text column shrink beside the tag, and cuts both lines with an ellipsis", () => {
+        // Over app.css's .suggestion-item, so the row's own class is added to it.
+        expect(rule(".suggestion-item.gp-session-task-item")).toContain("display: flex");
+        // A flex item's automatic minimum width is its content's: without
+        // min-width: 0 a long name widens the row and no ellipsis appears.
+        expect(rule(".gp-session-task-text")).toEqual(["flex: 1 1 0", "min-width: 0"]);
+        expect(rule(".gp-session-task-title,\n.gp-session-task-detail")).toEqual([
+          "overflow: hidden",
+          "text-overflow: ellipsis",
+          "white-space: nowrap",
+        ]);
+        expect(rule(".gp-session-task-tag")).toContain("flex: 0 0 auto");
+      });
+
+      it("styles the second line and the tag muted, from the tokens", () => {
+        expect(rule(".gp-session-task-detail")).toEqual([
+          "margin-top: var(--gp-space-1)",
+          "color: var(--text-muted)",
+          "font-size: var(--gp-text-caption)",
+        ]);
+        const tag = rule(".gp-session-task-tag");
+        expect(tag).toContain("color: var(--text-muted)");
+        expect(tag).toContain("font-size: var(--gp-text-micro)");
+        expect(tag).toContain("border-radius: var(--gp-radius-pill)");
+      });
+    });
   });
 
   describe("a long task name (0.7.3: it made the dialog scroll sideways)", () => {

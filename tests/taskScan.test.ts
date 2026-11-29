@@ -4,7 +4,9 @@ import { resolve } from "node:path";
 import moment from "moment";
 import type { App } from "obsidian";
 import {
+  findLoggedTask,
   loadTasks,
+  taskDoneDate,
   groupTasksByDate,
   scanAllPomodoroMarkersInVault,
   removeAllPomodoroMarkersInVault,
@@ -686,5 +688,188 @@ describe("the marker sweep cannot be re-narrowed to a folder", () => {
   it("has no call site that hands one a path", () => {
     // main.ts is where the narrowing lived, so this is where it would return.
     expect(main).not.toMatch(/InVault\(\s*this\.app,/);
+  });
+});
+
+describe("done tasks, for the session dialog only (0.7.3, doneBetween)", () => {
+  const NOTE = [
+    "- [ ] Open, in the window ⏳ 2026-09-05",
+    "- [ ] Open, far ahead ⏳ 2026-12-01",
+    "- [ ] Open, undated",
+    "- [x] Done before the range ⏳ 2026-08-01 ✅ 2026-08-31",
+    "- [x] Done on the first day ⏳ 2026-09-01 ✅ 2026-09-01",
+    "- [X] Done on the last day, undated ✅ 2026-10-01",
+    "- [x] Done after the range ⏳ 2026-09-01 ✅ 2026-10-02",
+    "- [x] Done with no done date ⏳ 2026-09-01",
+    "- [-] Cancelled ⏳ 2026-09-01 ❌ 2026-09-02",
+    "- [x] Done mid-range, due far ahead 📅 2027-01-01 🆔 mid001 ✅ 2026-09-10",
+  ].join("\n");
+  const RANGE = { from: "2026-09-01", to: "2026-10-01" };
+
+  it("lists none without the option: the timer panel's picker is as it was", async () => {
+    const app = fakeApp({ "notes/a.md": NOTE, "notes/b.md": NOTE });
+    const open = fakeApp({
+      "notes/a.md": NOTE.split("\n").slice(0, 3).join("\n"),
+      "notes/b.md": NOTE.split("\n").slice(0, 3).join("\n"),
+    });
+    const notes: TaskScope = { kind: "notes", paths: ["notes/a.md", "notes/b.md"] };
+    for (const options of [
+      { scope: folder("notes") },
+      { scope: folder(""), limitDays: 200 },
+      { scope: notes, includeUndated: true },
+      { scope: folder("notes"), doneBetween: null },
+      { scope: folder("x"), pin: { path: "notes/a.md", lineText: "Open, undated" } },
+    ]) {
+      const listed = await loadTasks(app, options);
+      // Exactly what a vault holding only the open lines gives, field for field.
+      expect(listed).toEqual(await loadTasks(open, options));
+      expect(listed.every((t) => t.status === "todo" && !("doneDate" in t))).toBe(true);
+    }
+  });
+
+  it("the panel's picker never asks for done tasks", () => {
+    const view = readFileSync(resolve(__dirname, "../GentlePomoView.ts"), "utf8");
+    expect(view).toContain("fetchTasks(");
+    expect(view).not.toContain("doneBetween");
+  });
+
+  it("with the option, adds the tasks ticked inside the range, both ends included", async () => {
+    const app = fakeApp({ "notes/a.md": NOTE });
+    const tasks = await loadTasks(app, { scope: folder("notes"), doneBetween: RANGE });
+    expect(tasks.map((t) => [t.cleanText, t.status, t.doneDate])).toEqual([
+      // The open task, by the usual rules: far ahead and undated stay out.
+      ["Open, in the window", "todo", undefined],
+      // Then the done ones, by the day they were done. Neither the lookahead
+      // window nor the undated rule is asked of a done task.
+      ["Done on the first day", "done", "2026-09-01"],
+      ["Done mid-range, due far ahead", "done", "2026-09-10"],
+      ["Done on the last day, undated", "done", "2026-10-01"],
+    ]);
+    expect(tasks[2]).toMatchObject({ taskId: "mid001", due: "2027-01-01", path: "notes/a.md" });
+  });
+
+  it("puts every done task after every open one, whatever their dates", async () => {
+    const app = fakeApp({
+      "notes/a.md": [
+        "- [x] Done early ⏳ 2026-01-01 ✅ 2026-09-02",
+        "- [ ] Open undated",
+        "- [x] Done same day, later note ✅ 2026-09-02",
+        "- [ ] Open dated ⏳ 2026-09-06",
+      ].join("\n"),
+      "notes/b.md": "- [x] Done first ✅ 2026-09-01",
+    });
+    const scope: TaskScope = { kind: "notes", paths: ["notes/a.md", "notes/b.md"] };
+    const tasks = await loadTasks(app, { scope, includeUndated: true, doneBetween: RANGE });
+    expect(tasks.map((t) => t.cleanText)).toEqual([
+      "Open dated",
+      "Open undated",
+      "Done first",
+      "Done early",
+      "Done same day, later note",
+    ]);
+  });
+
+  it("reads the done date at the end of the line, where Tasks writes it", () => {
+    expect(taskDoneDate("Ship it ⏳ 2026-09-01 ✅ 2026-09-03")).toBe("2026-09-03");
+    expect(taskDoneDate("Ship it ✅️ 2026-09-03")).toBe("2026-09-03");
+    expect(taskDoneDate("Check ✅ 2026-01-01 claims ✅ 2026-09-03")).toBe("2026-09-03");
+    expect(taskDoneDate("Ship it ⏳ 2026-09-01")).toBeNull();
+    expect(taskDoneDate("Ship it ✅")).toBeNull();
+  });
+
+  it("an open task that still carries an old ✅ date is an open task", async () => {
+    // Unticked by hand, the done date left behind.
+    const app = fakeApp({
+      "notes/a.md": [
+        "- [ ] Reopened ⏳ 2026-09-05 ✅ 2026-09-02",
+        "- [ ] Plain ⏳ 2026-09-04",
+        "- [x] Ticked ✅ 2026-09-01",
+      ].join("\n"),
+    });
+    const tasks = await loadTasks(app, { scope: folder("notes"), doneBetween: RANGE });
+    expect(tasks.map((t) => [t.cleanText, t.status, "doneDate" in t])).toEqual([
+      ["Plain", "todo", false],
+      ["Reopened", "todo", false],
+      ["Ticked", "done", true],
+    ]);
+  });
+
+  it("takes no done task from a note read only for the pin", async () => {
+    const app = fakeApp({
+      "notes/a.md": "- [ ] In scope ⏳ 2026-09-05",
+      "other/b.md": ["- [ ] Linked ⏳ 2026-09-05", "- [x] Done elsewhere ✅ 2026-09-02"].join("\n"),
+    });
+    const tasks = await loadTasks(app, {
+      scope: folder("notes"),
+      pin: { path: "other/b.md", lineText: "Linked ⏳ 2026-09-05" },
+      doneBetween: RANGE,
+    });
+    expect(tasks.map((t) => t.cleanText)).toEqual(["In scope", "Linked"]);
+  });
+});
+
+describe("findLoggedTask: the line a logged session names, as it stands now (0.7.3)", () => {
+  const app = fakeApp({
+    "p/a.md": [
+      "- [x] Old copy #t/x 🆔 abc123 ✅ 2026-08-20",
+      "- [ ] New copy, renamed #t/x ⏳ 2026-12-24 🆔 abc123",
+      "- [x] Write the [[Paper]] intro #t/x 🍅 4 📅 2026-08-30 ✅ 2026-08-29",
+      // The ticked one first: the open one must win on being open, not on its place.
+      "- [x] Twice ✅ 2026-08-01",
+      "- [ ] Twice",
+      "- [-] Dropped ❌ 2026-08-01",
+      "- [x] Only ticked",
+      "- [ ] Renamed since the session #t/x 🆔 solo01",
+    ].join("\r\n"),
+  });
+  const find = (name: string, id?: string, path = "p/a.md") =>
+    findLoggedTask(app, { name, path, id });
+
+  it("finds a 🆔 task's line by the name the session was logged under", async () => {
+    // The ticked copy keeps the sessions logged under its name (the rename walk's rule).
+    expect(await find("Old copy #t/x", "abc123")).toMatchObject({
+      text: "Old copy #t/x 🆔 abc123 ✅ 2026-08-20",
+      status: "done",
+      doneDate: "2026-08-20",
+      taskId: "abc123",
+    });
+    expect(await find("New copy, renamed #t/x", "abc123")).toMatchObject({
+      status: "todo",
+      scheduled: "2026-12-24",
+    });
+  });
+
+  it("follows a 🆔 through a rename: the name names no line, the ID does", async () => {
+    expect(await find("What it was called then #t/x", "solo01")).toMatchObject({
+      cleanText: "Renamed since the session #t/x",
+      status: "todo",
+    });
+    // Without the ID that name is no line's.
+    expect(await find("What it was called then #t/x")).toBeNull();
+  });
+
+  it("finds a task without one by its logged name, the alias's cleaning and the count aside", async () => {
+    // Logged as the writer put it: the link flattened, an older count.
+    const found = await find("Write the Paper intro #t/x 🍅 2");
+    expect(found).toMatchObject({ status: "done", doneDate: "2026-08-29", due: "2026-08-30" });
+    expect(found?.cleanText).toBe("Write the [[Paper]] intro #t/x 🍅 4");
+  });
+
+  it("takes the open line before a done one of the same name", async () => {
+    expect(await find("Twice")).toMatchObject({ status: "todo" });
+  });
+
+  it("finds a done line with no done date, since it is the session's own", async () => {
+    const found = await find("Only ticked");
+    expect(found?.status).toBe("done");
+    expect(found && "doneDate" in found).toBe(false);
+  });
+
+  it("is null for a line that is gone, a cancelled one, and a note that is gone", async () => {
+    expect(await find("Never written")).toBeNull();
+    expect(await find("Never written", "zzz999")).toBeNull();
+    expect(await find("Dropped")).toBeNull();
+    expect(await find("Twice", undefined, "p/gone.md")).toBeNull();
+    expect(await find("Twice", undefined, "p")).toBeNull();
   });
 });

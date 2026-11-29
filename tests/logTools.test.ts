@@ -31,6 +31,8 @@ import {
   loggedLines,
   type LoggedLine,
   type SessionForm,
+  type SessionTask,
+  type SessionTaskChoice,
 } from "../logEditor";
 import type { MomentLike } from "../momentTypes";
 import type { ConfirmOptions } from "../confirmModal";
@@ -1660,55 +1662,262 @@ describe("Fix a logged session (C6)", () => {
 });
 
 describe("the tasks the session dialog offers", () => {
+  // Today is 2026-10-02 (NOW).
   const NOTES = {
     "Inbox/Today.md": [
       "- [ ] Water the ferns #task/other/garden 🆔 f3rn01",
       "- [ ] Call the plumber #task/other/home ⏳ 2026-10-02",
-      "- [x] Sweep the porch #task/other/home ⏳ 2026-10-02",
+      "- [x] Sweep the porch #task/other/home ⏳ 2026-10-02 ✅ 2026-10-02",
     ].join("\n"),
     "Projects/Garden.md": [
       "- [ ] Plant the tulips #task/other/garden ⏳ 2026-10-12 🆔 t9k2xq",
       "- [ ] Turn the compost #task/other/garden",
       "- [ ] Prune the roses #task/other/garden ⏳ 2026-10-30",
+      "- [x] Rake the leaves #task/other/garden ⏳ 2026-09-20 ✅ 2026-09-21",
+      "- [x] Mow the lawn #task/other/garden ✅ 2026-09-01",
+      "- [x] Clean the shed #task/other/garden ⏳ 2026-08-01 ✅ 2026-10-01",
+      "- [x] Fix the gate #task/other/garden ⏳ 2026-08-01 ✅ 2026-10-02",
+      "- [x] Oil the shears #task/other/garden ⏳ 2026-08-01",
+      "- [-] Dig the pond #task/other/garden ⏳ 2026-09-01 ❌ 2026-09-02",
     ].join("\n"),
   };
+  const names = (choices: SessionTaskChoice[]) => choices.map((c) => c.label);
+  const TULIPS = {
+    task: { name: "Plant the tulips #task/other/garden", path: "Projects/Garden.md", id: "t9k2xq" },
+    label: "Plant the tulips",
+    note: "Garden",
+    date: "scheduled 2026-10-12",
+    done: false,
+    current: false,
+  };
 
-  it("lists what the picker lists in a note scope, undated tasks included, by the timer's name", async () => {
-    const h = harness(NOTES, { taskSource: "current-note", tasksPath: "Projects" });
-    h.active = "Inbox/Today.md";
-    expect(await h.tools.taskChoices()).toEqual([
-      {
-        task: { name: "Call the plumber #task/other/home", path: "Inbox/Today.md", id: undefined },
-        label: "Call the plumber",
-      },
-      {
-        // The name keeps its tag: the reviews take a session's area from it.
-        task: { name: "Water the ferns #task/other/garden", path: "Inbox/Today.md", id: "f3rn01" },
-        label: "Water the ferns",
-      },
-    ]);
-  });
+  describe("where it reads", () => {
+    it("the tasks folder whenever one is set, whatever the source and whatever is in front", async () => {
+      for (const taskSource of ["folder", "current-note", "open-notes"] as const) {
+        const h = harness(NOTES, { taskSource, tasksPath: "Projects", taskSelectorDays: 14 });
+        h.active = "Inbox/Today.md";
+        h.tabs = ["Inbox/Today.md"];
+        // The folder scope's own rules: the lookahead window, no undated task.
+        expect(await h.tools.taskChoices()).toEqual([TULIPS]);
+      }
+    });
 
-  it("reads the open notes too", async () => {
-    const h = harness(NOTES, { taskSource: "open-notes", tasksPath: "Projects" });
-    h.tabs = ["Inbox/Today.md"];
-    const choices = await h.tools.taskChoices();
-    expect(choices.map((c) => c.task.path)).toEqual(["Inbox/Today.md", "Inbox/Today.md"]);
-  });
-
-  it("keeps to the folder and the lookahead window in the folder scope, and leaves undated tasks out", async () => {
-    const h = harness(NOTES, { taskSource: "folder", tasksPath: "Projects", taskSelectorDays: 14 });
-    h.active = "Inbox/Today.md";
-    expect(await h.tools.taskChoices()).toEqual([
-      {
-        task: {
-          name: "Plant the tulips #task/other/garden",
-          path: "Projects/Garden.md",
-          id: "t9k2xq",
+    it("the configured source when no folder is set: the current note, undated tasks included", async () => {
+      const h = harness(NOTES, { taskSource: "current-note", tasksPath: "" });
+      h.active = "Inbox/Today.md";
+      expect(await h.tools.taskChoices()).toEqual([
+        {
+          task: {
+            name: "Call the plumber #task/other/home",
+            path: "Inbox/Today.md",
+            id: undefined,
+          },
+          label: "Call the plumber",
+          note: "Today",
+          date: "scheduled 2026-10-02",
+          done: false,
+          current: false,
         },
-        label: "Plant the tulips",
-      },
-    ]);
+        {
+          // The name keeps its tag: the reviews take a session's area from it.
+          task: {
+            name: "Water the ferns #task/other/garden",
+            path: "Inbox/Today.md",
+            id: "f3rn01",
+          },
+          label: "Water the ferns",
+          note: "Today",
+          date: "",
+          done: false,
+          current: false,
+        },
+      ]);
+    });
+
+    it("the open notes, and a folder of spaces is no folder", async () => {
+      const h = harness(NOTES, { taskSource: "open-notes", tasksPath: "  " });
+      h.tabs = ["Inbox/Today.md"];
+      const choices = await h.tools.taskChoices();
+      expect(choices.map((c) => c.task.path)).toEqual(["Inbox/Today.md", "Inbox/Today.md"]);
+    });
+  });
+
+  describe("finished tasks, for the session's date", () => {
+    const set = { taskSource: "folder", tasksPath: "Projects", taskSelectorDays: 14 } as const;
+
+    it("offers none without a date", async () => {
+      const h = harness(NOTES, set);
+      expect(names(await h.tools.taskChoices())).toEqual(["Plant the tulips"]);
+    });
+
+    it("adds, after the open ones, the tasks ticked from that day to 30 days after it", async () => {
+      const h = harness(NOTES, set);
+      const choices = await h.tools.taskChoices({ date: "2026-09-01" });
+      expect(choices.map((c) => [c.label, c.date, c.done])).toEqual([
+        ["Plant the tulips", "scheduled 2026-10-12", false],
+        // On the day itself, and on the 30th day after it (1 October).
+        ["Mow the lawn", "done 2026-09-01", true],
+        ["Rake the leaves", "done 2026-09-21", true],
+        ["Clean the shed", "done 2026-10-01", true],
+        // Not: the 31st day (Fix the gate), a tick with no done date (Oil
+        // the shears), a cancelled task (Dig the pond).
+      ]);
+      // Saved like any other: the timer's name, tag kept.
+      expect(choices[1].task).toEqual({
+        name: "Mow the lawn #task/other/garden",
+        path: "Projects/Garden.md",
+        id: undefined,
+      });
+    });
+
+    it("leaves out a task ticked before the session", async () => {
+      const h = harness(NOTES, set);
+      expect(names(await h.tools.taskChoices({ date: "2026-09-22" }))).toEqual([
+        "Plant the tulips",
+        "Clean the shed",
+        "Fix the gate",
+      ]);
+    });
+
+    it("offers none for a Date that is not one", async () => {
+      const h = harness(NOTES, set);
+      expect(names(await h.tools.taskChoices({ date: "last week" }))).toEqual(["Plant the tulips"]);
+    });
+
+    it("reads the open tasks by today, not by the session's date", async () => {
+      const h = harness(NOTES, set);
+      // Far from today either way, the lookahead window is today's.
+      for (const date of ["2026-01-05", "2027-03-01"]) {
+        expect(names(await h.tools.taskChoices({ date }))).toEqual(["Plant the tulips"]);
+      }
+    });
+  });
+
+  describe("the session's own task", () => {
+    const set = { taskSource: "folder", tasksPath: "Projects", taskSelectorDays: 14 } as const;
+    const pick = async (current: SessionTask, date = "2026-10-02") => {
+      const h = harness(NOTES, set);
+      return h.tools.taskChoices({ date, current });
+    };
+
+    it("is first and marked, though ticked long before the session and with no done date", async () => {
+      for (const name of ["Mow the lawn #task/other/garden", "Oil the shears #task/other/garden"]) {
+        const current = { name, path: "Projects/Garden.md" };
+        const choices = await pick(current);
+        expect(choices[0]).toMatchObject({ current: true, done: true, note: "Garden" });
+        expect(choices[0].task).toBe(current);
+        expect(names(choices).filter((n) => n === choices[0].label)).toHaveLength(1);
+      }
+      expect((await pick({ name: "Mow the lawn", path: "Projects/Garden.md" }))[0].date).toBe(
+        "done 2026-09-01"
+      );
+    });
+
+    it("is first though outside the folder, the window and the undated rule", async () => {
+      const outside = await pick({ name: "Water the ferns", path: "Inbox/Today.md", id: "f3rn01" });
+      expect(outside.map((c) => [c.label, c.note, c.current])).toEqual([
+        ["Water the ferns", "Today", true],
+        ["Plant the tulips", "Garden", false],
+        ["Fix the gate", "Garden", false],
+      ]);
+      const far = await pick({ name: "Prune the roses", path: "Projects/Garden.md" });
+      expect(far[0]).toMatchObject({ current: true, date: "scheduled 2026-10-30", done: false });
+      const undated = await pick({ name: "Turn the compost", path: "Projects/Garden.md" });
+      expect(undated[0]).toMatchObject({ current: true, date: "", done: false });
+    });
+
+    it("is not listed a second time when the list holds it", async () => {
+      const open = await pick({
+        name: "Tulips, an older name",
+        path: "Projects/Garden.md",
+        id: "t9k2xq",
+      });
+      expect(open.map((c) => [c.label, c.current])).toEqual([
+        ["Tulips, an older name", true],
+        ["Fix the gate", false],
+      ]);
+      const done = await pick({
+        name: "Fix the gate #task/other/garden",
+        path: "Projects/Garden.md",
+      });
+      expect(done.map((c) => [c.label, c.current, c.done])).toEqual([
+        ["Fix the gate", true, true],
+        ["Plant the tulips", false, false],
+      ]);
+    });
+
+    it("is offered exactly as logged when its note, or its line, is gone", async () => {
+      for (const current of [
+        { name: "Rename the cat #task/other/home", path: "Old/Moved away.md", id: "c4t001" },
+        { name: "A line since deleted", path: "Projects/Garden.md" },
+        { name: "Dig the pond #task/other/garden", path: "Projects/Garden.md" },
+      ]) {
+        const choices = await pick(current);
+        expect(choices[0].task).toBe(current);
+        expect(choices[0]).toMatchObject({ current: true, date: "", done: false });
+        expect(names(choices).slice(1)).toEqual(["Plant the tulips", "Fix the gate"]);
+      }
+    });
+
+    it("is still offered when a note cannot be read, and the list is short", async () => {
+      const h = harness(NOTES, set);
+      h.vault.cachedRead = () => Promise.reject(new Error("offline"));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        const current = { name: "Plant the tulips", path: "Projects/Garden.md", id: "t9k2xq" };
+        const choices = await h.tools.taskChoices({ date: "2026-10-02", current });
+        expect(choices).toHaveLength(1);
+        expect(choices[0].task).toBe(current);
+        expect(warn).toHaveBeenCalledTimes(2);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
+  describe("what the dialogs ask for", () => {
+    it("Add: the form's Date as it stands when the button is pressed, and no task of its own", async () => {
+      const h = harness(NOTES, { tasksPath: "Projects", taskSelectorDays: 14 });
+      await h.tools.addSession();
+      const { form, tasks } = h.forms[0];
+      expect(form.date).toBe("2026-10-02");
+      expect(names(await tasks(form))).toEqual(["Plant the tulips", "Fix the gate"]);
+      // The Date typed since, not the one the dialog opened with.
+      const earlier = await tasks({ ...form, date: "2026-09-01" });
+      expect(names(earlier)).toEqual([
+        "Plant the tulips",
+        "Mow the lawn",
+        "Rake the leaves",
+        "Clean the shed",
+      ]);
+      expect(earlier.some((c) => c.current)).toBe(false);
+    });
+
+    it("Edit: the line's own task first, also after another task was picked in the form", async () => {
+      const line =
+        "- 🍅 Focus [Task:: [[Projects/Garden.md|Mow the lawn #task/other/garden]]] [Start:: 2026-10-02 10:00:00] [End:: 2026-10-02 10:25:00] [Scheduled:: 1500] [Pauses:: []] [Total:: 1500] [Status:: finished] [Type:: focus] [Overtime:: 0]";
+      const h = harness(
+        { ...NOTES, [LOG("2026-10-02")]: `${line}\n` },
+        { tasksPath: "Projects", taskSelectorDays: 14 }
+      );
+      await h.tools.fixLine("2026-10-02", loggedLines(`${line}\n`)[0]);
+      const { form, tasks } = h.forms[0];
+      const picked = { ...form, task: TULIPS.task };
+      for (const now of [form, picked]) {
+        const choices = await tasks(now);
+        expect(choices.map((c) => [c.label, c.current])).toEqual([
+          ["Mow the lawn", true],
+          ["Plant the tulips", false],
+          ["Fix the gate", false],
+        ]);
+        // As the line has it: name, path, no ID.
+        expect(choices[0].task).toEqual({
+          name: "Mow the lawn #task/other/garden",
+          path: "Projects/Garden.md",
+          id: undefined,
+        });
+      }
+    });
   });
 });
 

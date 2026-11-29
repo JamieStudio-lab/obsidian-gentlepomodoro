@@ -43,6 +43,15 @@ export interface TaskLoadOptions {
    * dropped it, so a linked task already in view is not listed twice.
    */
   pin?: TaskPin | null;
+  /**
+   * Also list DONE tasks whose ✅ date is in this range, both ends included
+   * (0.7.3, the session dialog: a past session's task is usually ticked by
+   * now). Only the session dialog passes it. Without it a done line is never
+   * listed, which is the timer panel's picker as it always was. A done line
+   * with no ✅ date is never listed; the lookahead window and the undated
+   * rule are for open tasks and do not apply to a done one.
+   */
+  doneBetween?: { from: string; to: string } | null;
 }
 
 // Tasks-plugin checkbox line, on any bullet Obsidian's list syntax allows:
@@ -55,6 +64,17 @@ export const TASK_LINE_REGEX = /^\s*(?:[-*+]|\d+[.)])\s*\[( |x)\]\s+(.*)$/i;
 const SCHEDULED_REGEX = /⏳\s*(\d{4}-\d{2}-\d{2})/;
 const DUE_REGEX = /📅\s*(\d{4}-\d{2}-\d{2})/;
 const TASK_ID_REGEX = /🆔\s*([A-Za-z0-9_-]+)/;
+const DONE_DATE_REGEX = /✅\uFE0F?\s*(\d{4}-\d{2}-\d{2})/gu;
+
+/**
+ * The date a task line's ✅ says it was done on, or null. The LAST one on the
+ * line: the Tasks plugin writes the done date among the fields at the end, so
+ * a "✅ 2026-01-01" inside the words is not it.
+ */
+export function taskDoneDate(text: string): string | null {
+  const found = [...text.matchAll(DONE_DATE_REGEX)];
+  return found.length > 0 ? found[found.length - 1][1] : null;
+}
 // Pomodoro count marker. The optional `(YYYY-MM-DD)` group reads the today-only
 // format of a build from before 0.1.0 (`🍅 N (2026-05-18)`), so such markers
 // are still found — the date is dropped on the next write. A DATE only, not
@@ -1278,8 +1298,85 @@ function sameName(a: string, b: string): boolean {
   return taskMatchKey(a) === taskMatchKey(b);
 }
 
+/** A task line's text (after the checkbox) as the pickers list it. */
+function taskItemOf(path: string, text: string, status: "todo" | "done"): TaskItem {
+  const scheduled = text.match(SCHEDULED_REGEX)?.[1] ?? null;
+  const due = text.match(DUE_REGEX)?.[1] ?? null;
+  const cleanText = taskLineName(text);
+  const item: TaskItem = {
+    text,
+    cleanText,
+    displayText: normalizeTaskTextForDisplay(text) || cleanText,
+    status,
+    path,
+    scheduled,
+    due,
+    effectiveDateStr: scheduled || due,
+    taskId: text.match(TASK_ID_REGEX)?.[1],
+  };
+  const doneDate = status === "done" ? taskDoneDate(text) : null;
+  if (doneDate !== null) item.doneDate = doneDate;
+  return item;
+}
+
+/** A task as a session's log line names it: its note, the logged name, its 🆔. */
+export interface LoggedTaskRef {
+  name: string;
+  path: string;
+  id?: string;
+}
+
+/** Does this task line (its text after the checkbox) go by the name a session was logged under? */
+export function lineHasLoggedName(text: string, loggedName: string): boolean {
+  return LOGGED_NAME_FORM.exact(LOGGED_NAME_FORM.copy(text)) === LOGGED_NAME_FORM.exact(loggedName);
+}
+
+/**
+ * The task line a logged session names, as it stands in its note now — open
+ * or done, whatever its dates — or null when the note or the line is not
+ * there (0.7.3, the session dialog's "Current" row). With a 🆔, the line the
+ * rename walk would take for that name (findTaskLineByLoggedName); without
+ * one, the line whose name is the logged name (sanitizeAlias on both sides,
+ * as the writer put it), else one that differs only by a count, a tag, a
+ * field or spacing (loggedNameKey) — an open line before a done one, as
+ * everywhere. Reads only the one note, through cachedRead.
+ */
+export async function findLoggedTask(app: App, task: LoggedTaskRef): Promise<TaskItem | null> {
+  const file = markdownFileAt(app, task.path);
+  if (!file) return null;
+  const lines = (await app.vault.cachedRead(file)).split(/\r?\n/);
+  let index = -1;
+  if (task.id) {
+    const found = findTaskLineByLoggedName(lines, task.id, task.name);
+    if (found.kind === "found") index = found.index;
+  } else {
+    const exact = LOGGED_NAME_FORM.exact(task.name);
+    const loose = LOGGED_NAME_FORM.loose(task.name);
+    let best = Infinity;
+    lines.forEach((line, at) => {
+      const match = TASK_LINE_REGEX.exec(line);
+      if (!match) return;
+      const name = LOGGED_NAME_FORM.copy(match[2]);
+      const tier =
+        LOGGED_NAME_FORM.exact(name) === exact
+          ? 0
+          : LOGGED_NAME_FORM.loose(name) === loose
+            ? 1
+            : -1;
+      if (tier === -1) return;
+      const rank = (match[1] === " " ? 0 : 2) + tier;
+      if (rank < best) {
+        best = rank;
+        index = at;
+      }
+    });
+  }
+  const match = index === -1 ? null : TASK_LINE_REGEX.exec(lines[index]);
+  return match ? taskItemOf(file.path, match[2], match[1] === " " ? "todo" : "done") : null;
+}
+
 export async function loadTasks(app: App, options: TaskLoadOptions): Promise<TaskItem[]> {
-  const { scope, limitDays = 3, includeUndated = false, pin = null } = options;
+  const { scope, limitDays = 3, includeUndated = false, pin = null, doneBetween = null } = options;
   const tasks: TaskItem[] = [];
 
   // Only what the scope names is listed. An EMPTY tasks path is the one case
@@ -1310,18 +1407,21 @@ export async function loadTasks(app: App, options: TaskLoadOptions): Promise<Tas
 
     for (const line of lines) {
       const match = line.match(TASK_LINE_REGEX);
-      if (!match || match[1] !== " ") continue;
-
+      if (!match) continue;
       const originalText = match[2];
-      const scheduledMatch = originalText.match(SCHEDULED_REGEX);
-      const dueMatch = originalText.match(DUE_REGEX);
 
-      const scheduled = scheduledMatch ? scheduledMatch[1] : null;
-      const due = dueMatch ? dueMatch[1] : null;
+      if (match[1] !== " ") {
+        // A done line: only for a caller that asked (the session dialog),
+        // only from the scope's own notes, and only by its ✅ date.
+        if (doneBetween === null || pinOnly) continue;
+        const doneDate = taskDoneDate(originalText);
+        if (doneDate === null || doneDate < doneBetween.from || doneDate > doneBetween.to) continue;
+        tasks.push(taskItemOf(file.path, originalText, "done"));
+        continue;
+      }
 
-      const effectiveDateStr = scheduled || due;
-      const cleanText = taskLineName(originalText);
-      const taskId = originalText.match(TASK_ID_REGEX)?.[1];
+      const item = taskItemOf(file.path, originalText, "todo");
+      const { effectiveDateStr, taskId } = item;
       // A 🆔 task by its ID: another task whose text differs only by fields
       // (or matches it outright) is another task.
       const isPin =
@@ -1341,24 +1441,19 @@ export async function loadTasks(app: App, options: TaskLoadOptions): Promise<Tas
         (effectiveDateStr ? moment(effectiveDateStr).isSameOrBefore(limitDate) : includeUndated);
       if (!passesFilters && !isPin) continue;
 
-      const displayText = normalizeTaskTextForDisplay(originalText);
-
-      tasks.push({
-        text: originalText,
-        cleanText,
-        displayText: displayText || cleanText,
-        status: "todo",
-        path: file.path,
-        scheduled,
-        due,
-        effectiveDateStr,
-        taskId,
-        pinned: isPin && !passesFilters,
-      });
+      tasks.push({ ...item, pinned: isPin && !passesFilters });
     }
   }
 
   tasks.sort((a, b) => {
+    // Done tasks (doneBetween) after every open one, by the day they were
+    // done. The panel's picker lists none, so its order is as it was.
+    const aDone = a.doneDate ?? null;
+    const bDone = b.doneDate ?? null;
+    if (a.status !== b.status) return a.status === "done" ? 1 : -1;
+    if (aDone !== null && bDone !== null) {
+      return aDone !== bDone ? aDone.localeCompare(bDone) : a.path.localeCompare(b.path);
+    }
     // Undated tasks sort last as a block, which is what lets groupTasksByDate
     // close the list with a single trailing "No date" group without a special
     // case of its own.

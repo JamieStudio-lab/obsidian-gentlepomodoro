@@ -13,7 +13,8 @@
  */
 import { MIN_SESSION_SECONDS, NO_TASK_LABEL } from "./constants";
 import { noteFromInput } from "./focusNote";
-import { linkedTaskDisplayName } from "./taskLoader";
+import { lineHasLoggedName, linkedTaskDisplayName, taskLineKey } from "./taskLoader";
+import type { TaskItem } from "./types";
 import {
   LOG_DATE_FORMAT,
   asciiDigits,
@@ -112,6 +113,145 @@ export function sessionTaskLabel(task: SessionTask | null): string {
  *  button may cut short. Nothing for no task. */
 export function sessionTaskTitle(task: SessionTask | null): string {
   return task === null ? "" : task.name;
+}
+
+/**
+ * How long after a session's date a task may have been ticked and still be
+ * offered for it (0.7.3). Without a bound, a session from last spring would
+ * list every task finished since.
+ */
+export const DONE_TASK_WINDOW_DAYS = 30;
+
+/**
+ * The ✅ dates the session dialog offers done tasks for: from the form's Date
+ * to DONE_TASK_WINDOW_DAYS days after it, both included. Null for a Date that
+ * is not one — then no done task is offered. Stepped as a calendar date, with
+ * no clock and no language in it.
+ */
+export function doneTaskWindow(date: string): { from: string; to: string } | null {
+  const from = asciiDigits(date.trim());
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(from);
+  if (!parts) return null;
+  const day = (offset: number) =>
+    new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]) + offset))
+      .toISOString()
+      .slice(0, 10);
+  // 2026-02-31 is no date: the calendar gives back another day for it.
+  if (day(0) !== from) return null;
+  return { from, to: day(DONE_TASK_WINDOW_DAYS) };
+}
+
+/** A task the session dialog can pick, and how its row reads. */
+export interface SessionTaskChoice {
+  /** What is saved when the row is picked. */
+  task: SessionTask;
+  /** The row's first line: the task's text as the pickers show it. */
+  label: string;
+  /** The note it is in, by name; "" for a task with no note. */
+  note: string;
+  /** "due 2026-10-02", "scheduled …" or "done …"; "" when the line has none. */
+  date: string;
+  /** Ticked: listed after the open tasks, tagged Done. */
+  done: boolean;
+  /** The task the session's line names: listed first, tagged Current. */
+  current: boolean;
+}
+
+export const SESSION_TASK_CURRENT_TAG = "Current";
+export const SESSION_TASK_DONE_TAG = "Done";
+export const SESSION_NO_TASK_TEXT = "No task";
+
+/** A note's name as Obsidian shows it: the file's, without folder or `.md`. */
+function noteName(path: string | undefined): string {
+  if (path === undefined) return "";
+  return path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/iu, "");
+}
+
+function taskDateText(item: TaskItem | null): string {
+  if (item === null) return "";
+  if (item.doneDate !== undefined) return `done ${item.doneDate}`;
+  if (item.scheduled !== null) return `scheduled ${item.scheduled}`;
+  return item.due !== null ? `due ${item.due}` : "";
+}
+
+/** A row's second line: the note, then the date. */
+export function sessionTaskDetail(choice: SessionTaskChoice): string {
+  return [choice.note, choice.date].filter((part) => part !== "").join(" · ");
+}
+
+/** What typing in the picker is matched against: the task's text and its note's name. */
+export function sessionTaskSearchText(choice: SessionTaskChoice | null): string {
+  if (choice === null) return SESSION_NO_TASK_TEXT;
+  return choice.note === "" ? choice.label : `${choice.label} ${choice.note}`;
+}
+
+/** Is a session's line linked to a task? By its path, never its name: a
+ *  task can be called "No Task" (F36). An unlinked line has no task to put
+ *  back, and the picker's "No task" row is what it is. */
+function linkedTask(task: SessionTask | null): task is SessionTask {
+  return task !== null && task.path !== undefined;
+}
+
+/**
+ * Is a listed task the session's own, so that it is not listed a second time?
+ * Never across notes. With the line found in its note (`found`): a task with
+ * a 🆔 by its ID — and the same text, so another copy of a task copied
+ * forward (same 🆔, another line) stays in the list to be picked; one without
+ * by taskLineKey, the key a line is found by everywhere. With the line not
+ * found: a listed line that goes by the very name the session was logged
+ * under, since picking it would save what the Current row already holds.
+ */
+function isCurrentTask(item: TaskItem, current: SessionTask, found: TaskItem | null): boolean {
+  if (item.path !== current.path) return false;
+  if (found === null) {
+    return item.taskId === current.id && lineHasLoggedName(item.text, current.name);
+  }
+  if (found.taskId !== undefined) return item.taskId === found.taskId && item.text === found.text;
+  return item.taskId === undefined && taskLineKey(item.text) === taskLineKey(found.text);
+}
+
+/**
+ * The session dialog's task rows, in order (0.7.3): the session's own task
+ * first when its line is linked to one (`current`, with `found` its line as it
+ * stands in its note now, or null when the note or the line is gone), then
+ * `tasks` as loadTasks sorted them — open ones, then done ones — less the
+ * current one. "No task" is the modal's own first row.
+ *
+ * Picking the Current row gives back `current` itself: the name, path and ID
+ * exactly as the line has them, so an edit that leaves the task alone leaves
+ * the line's Task alone. Every other row saves the timer's own name for the
+ * task (cleanText, tags kept): the reviews take a session's area from the tag
+ * in the logged name.
+ */
+export function sessionTaskChoices(
+  tasks: readonly TaskItem[],
+  current: SessionTask | null,
+  found: TaskItem | null
+): SessionTaskChoice[] {
+  const choices: SessionTaskChoice[] = [];
+  const own = linkedTask(current) ? current : null;
+  if (own !== null) {
+    choices.push({
+      task: own,
+      label: sessionTaskLabel(own),
+      note: noteName(own.path),
+      date: taskDateText(found),
+      done: found?.status === "done",
+      current: true,
+    });
+  }
+  for (const item of tasks) {
+    if (own !== null && isCurrentTask(item, own, found)) continue;
+    choices.push({
+      task: { name: item.cleanText, path: item.path, id: item.taskId },
+      label: item.displayText,
+      note: noteName(item.path),
+      date: taskDateText(item),
+      done: item.status === "done",
+      current: false,
+    });
+  }
+  return choices;
 }
 
 function sameTask(a: SessionTask | null, b: SessionTask | null): boolean {
