@@ -327,6 +327,8 @@ export interface RecordedComponent {
   cta?: boolean;
   change?: (value: never) => void;
   click?: () => void;
+  /** A button's own element (ButtonComponent.buttonEl), for what is built on it. */
+  el?: StubEl;
 }
 
 function component(kind: RecordedComponent["kind"]): RecordedComponent {
@@ -379,8 +381,16 @@ class DropdownStub {
 
 class ButtonStub {
   // markDestructive probes for this by name, so it has to exist to be found.
-  readonly buttonEl = {} as HTMLElement;
-  constructor(readonly rec: RecordedComponent) {}
+  readonly buttonEl: StubEl & HTMLElement;
+  constructor(readonly rec: RecordedComponent) {
+    const el = stubEl("", "button");
+    rec.el = el;
+    this.buttonEl = el as StubEl & HTMLElement;
+  }
+  setClass(cls: string): this {
+    this.buttonEl.addClass(cls);
+    return this;
+  }
   setButtonText(text: string): this {
     this.rec.buttonText = text;
     return this;

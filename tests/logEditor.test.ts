@@ -21,6 +21,7 @@ import {
   replaceSessionLine,
   sessionFromForm,
   sessionTaskLabel,
+  sessionTaskTitle,
   type LoggedLine,
   type SessionForm,
 } from "../logEditor";
@@ -173,9 +174,18 @@ describe("a new session from the dialog", () => {
     expect(lineFor({ time: "17:35" })).not.toMatch(/^refused/);
   });
 
-  it("names no task 'No task' on the dialog's button, and a task by its name", () => {
+  it("names no task 'No task' on the dialog's button, and a task without its tags", () => {
     expect(sessionTaskLabel(null)).toBe("No task");
-    expect(sessionTaskLabel({ name: "Write docs #task/develop/docs" })).toBe(
+    expect(sessionTaskLabel({ name: "Write docs #task/develop/docs" })).toBe("Write docs");
+    // A name that is only a tag is shown as it is, and a line logged without
+    // a task as the log says it (F36).
+    expect(sessionTaskLabel({ name: "#task/develop/docs" })).toBe("#task/develop/docs");
+    expect(sessionTaskLabel({ name: "No Task" })).toBe("No Task");
+  });
+
+  it("gives the whole logged name as the button's hover text, and none for no task", () => {
+    expect(sessionTaskTitle(null)).toBe("");
+    expect(sessionTaskTitle({ name: "Write docs #task/develop/docs" })).toBe(
       "Write docs #task/develop/docs"
     );
   });

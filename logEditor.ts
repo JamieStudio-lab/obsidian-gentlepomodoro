@@ -13,6 +13,7 @@
  */
 import { MIN_SESSION_SECONDS, NO_TASK_LABEL } from "./constants";
 import { noteFromInput } from "./focusNote";
+import { linkedTaskDisplayName } from "./taskLoader";
 import {
   LOG_DATE_FORMAT,
   asciiDigits,
@@ -98,10 +99,19 @@ export const FORM_NOTE_OLD_LINE_HINT = "Logged before 0.7.0, so this session can
 export const FORM_NOTE_EARLIER_PART_HINT =
   "Split at a task switch. Its note goes on the last part.";
 
-/** The task as the dialog's button names it. A line logged without a task
- *  says "No Task", and shows so: whether it is linked is its path (F36). */
+/** The task as the dialog's button names it: the timer's "Current task"
+ *  form, tags left out, as the picker lists it. Shown only — the name that is
+ *  logged is `task.name`, tags and all (reviews read a session's area from
+ *  them). A line logged without a task says "No Task", and shows so: whether
+ *  it is linked is its path (F36). */
 export function sessionTaskLabel(task: SessionTask | null): string {
-  return task === null ? "No task" : task.name;
+  return task === null ? "No task" : linkedTaskDisplayName(task.name);
+}
+
+/** The button's hover text: the task's whole name as it is logged, which the
+ *  button may cut short. Nothing for no task. */
+export function sessionTaskTitle(task: SessionTask | null): string {
+  return task === null ? "" : task.name;
 }
 
 function sameTask(a: SessionTask | null, b: SessionTask | null): boolean {

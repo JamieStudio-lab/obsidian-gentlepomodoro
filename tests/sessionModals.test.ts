@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { App } from "obsidian";
 // The recording stubs, by path so `tsc` sees them (see tests/settingTab.test.ts).
 import {
@@ -102,7 +104,18 @@ function open(set: Partial<SessionFormOptions> = {}) {
     if (!found) throw new Error(`no row ${name}`);
     return found;
   };
+  /** The Task button's own element: the name's span inside it, and its hover text. */
+  const taskButton = (): StubEl => {
+    const el = field("Task").el;
+    if (!el) throw new Error("the Task button has no element");
+    return el;
+  };
+  const taskName = () => taskButton().children.map((c) => c.text);
+  const taskTitle = () => taskButton().getAttribute("title");
   return {
+    taskButton,
+    taskName,
+    taskTitle,
     options,
     answer,
     modal,
@@ -135,7 +148,7 @@ describe("the session dialog", () => {
       "Short break",
       "Long break",
     ]);
-    expect(d.field("Task").buttonText).toBe("No task");
+    expect(d.taskName()).toEqual(["No task"]);
     expect(d.input("Date").value).toBe("2026-10-02");
     expect(d.input("Start").value).toBe("09:30");
     expect(d.input("Active minutes").value).toBe("25");
@@ -273,7 +286,7 @@ describe("the session dialog", () => {
       expect([hidden(d, "Task"), hidden(d, "Status")]).toEqual([true, true]);
       d.field("Kind").change?.("focus" as never);
       expect([hidden(d, "Task"), hidden(d, "Status")]).toEqual([false, false]);
-      expect(d.field("Task").buttonText).toBe("Write docs");
+      expect(d.taskName()).toEqual(["Write docs"]);
       d.button("Add").click?.();
       await expect(d.answer).resolves.toMatchObject({ form: { task, status: "cancelled" } });
     });
@@ -356,12 +369,89 @@ describe("the session dialog", () => {
       "Write docs",
     ]);
     picker.onChooseItem(choices[0]);
-    expect(d.field("Task").buttonText).toBe("Write docs #task/develop/docs");
+    // Shown as the picker lists it; the name that is saved keeps its tag (below).
+    expect(d.taskName()).toEqual(["Write docs"]);
+    expect(d.taskTitle()).toBe("Write docs #task/develop/docs");
     picker.onChooseItem(null);
-    expect(d.field("Task").buttonText).toBe("No task");
+    expect(d.taskTitle()).toBe("");
+    expect(d.taskName()).toEqual(["No task"]);
     picker.onChooseItem(choices[0]);
     d.button("Add").click?.();
     await expect(d.answer).resolves.toMatchObject({ action: "save", form: { task } });
+  });
+
+  describe("a long task name (0.7.3: it made the dialog scroll sideways)", () => {
+    const LONG =
+      "Field study paper - Example draft - Rework the abstract, the introduction and the findings, then tighten every figure caption #task/research/example";
+    const task: SessionTask = { name: LONG, path: "Paper.md" };
+
+    it("puts the name in a box of its own inside the button, for the ellipsis", () => {
+      const d = open({ form: { ...FORM, task } });
+      expect(d.row("Task").settingEl.classes).toEqual(["gp-session-task-row"]);
+      expect(d.taskButton().classes).toEqual(["gp-session-task"]);
+      expect(d.taskButton().children.map((c) => [c.tag, c.classes])).toEqual([
+        ["span", ["gp-session-task-name"]],
+      ]);
+      // The text is the span's alone: text of the button's own would sit
+      // outside the box that cuts it.
+      expect(d.taskButton().text).toBe("");
+      expect(d.field("Task").buttonText).toBeUndefined();
+    });
+
+    it("shows the name without its tags, and gives the whole logged name on hover", () => {
+      const d = open({ form: { ...FORM, task } });
+      expect(d.taskName()).toEqual([LONG.replace(" #task/research/example", "")]);
+      expect(d.taskTitle()).toBe(LONG);
+      // `title` only: an aria-label would replace the name the button shows.
+      expect(Object.keys(d.taskButton().attrs)).toEqual(["title"]);
+    });
+
+    it("saves the name as it was logged, tag and all, picked or untouched", async () => {
+      const d = open({ form: { ...FORM, task } });
+      d.button("Add").click?.();
+      await expect(d.answer).resolves.toEqual({ action: "save", form: { ...FORM, task } });
+    });
+
+    describe("styles.css", () => {
+      const css = readFileSync(resolve(__dirname, "../styles.css"), "utf8");
+      const rule = (selector: string): string[] => {
+        const at = css.indexOf(`\n${selector} {\n`);
+        if (at === -1) throw new Error(`no rule ${selector}`);
+        const open = css.indexOf("{", at);
+        return css
+          .slice(open + 1, css.indexOf("}", open))
+          .split(";")
+          .map((d) => d.trim())
+          .filter((d) => d !== "");
+      };
+
+      it("lets the control column and the button shrink, and stops the button at the column", () => {
+        // app.css: `.setting-item-control { flex: 1 1 auto }` and a flex
+        // item's automatic minimum width is its content's, here one unbroken
+        // line (`button { white-space: nowrap }`).
+        const control = rule(".gp-session-task-row > .setting-item-control");
+        expect(control).toContain("min-width: 0");
+        expect(control).toContain("flex: 1 1 0");
+        const button = rule(
+          ".gp-session-task-row > .setting-item-control > button.gp-session-task"
+        );
+        expect(button).toContain("min-width: 0");
+        expect(button).toContain("max-width: 100%");
+      });
+
+      it("keeps the Task label at its own width", () => {
+        expect(rule(".gp-session-task-row > .setting-item-info")).toEqual(["flex: 0 0 auto"]);
+      });
+
+      it("cuts the name on one line with an ellipsis", () => {
+        expect(rule(".gp-session-task-name")).toEqual([
+          "min-width: 0",
+          "overflow: hidden",
+          "text-overflow: ellipsis",
+          "white-space: nowrap",
+        ]);
+      });
+    });
   });
 
   it("still opens the picker when the tasks cannot be read", async () => {

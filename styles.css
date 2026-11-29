@@ -4431,6 +4431,36 @@ body.is-phone .gp-session-field {
   flex: 0 0 auto;
 }
 
+/* The Task row: "Task" keeps its width at the left and the button gets the
+   rest, never more. app.css gives every button `white-space: nowrap` and
+   lets the control column grow to its content, so a long task name made the
+   button, the row and the dialog wider than the dialog (a sideways
+   scrollbar, "Task" pushed out of view). The control column and the button
+   may now shrink (`min-width: 0`), the button stops at the column's width,
+   and the name, in a box of its own because a button is a flex box, is cut
+   with an ellipsis. The whole name is the button's `title`. */
+.gp-session-task-row > .setting-item-info {
+  flex: 0 0 auto;
+}
+
+.gp-session-task-row > .setting-item-control {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: none;
+}
+
+.gp-session-task-row > .setting-item-control > button.gp-session-task {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.gp-session-task-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* A break's Task and Status rows (syncKind). Three classes, over the
    .setting-item display app.css gives them. */
 .modal.gp-session-modal .gp-hidden {

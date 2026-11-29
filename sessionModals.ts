@@ -27,6 +27,7 @@ import {
   SESSION_KIND_OPTIONS,
   SESSION_STATUS_OPTIONS,
   sessionTaskLabel,
+  sessionTaskTitle,
   type SessionForm,
   type SessionKind,
   type SessionStatus,
@@ -109,7 +110,18 @@ class SessionFormModal extends Modal {
       });
     });
     this.taskRow = new Setting(this.contentEl).setName("Task").addButton((button) => {
-      button.setButtonText(sessionTaskLabel(form.task)).onClick(() => {
+      // The name sits in a span of its own: a button is a flex box, and only
+      // a box inside it can cut its text with an ellipsis (styles.css). The
+      // whole name, as logged, is the hover text; `title`, so the button's
+      // accessible name stays the text it shows (DESIGN.md entry 9).
+      button.setClass("gp-session-task");
+      const name = button.buttonEl.createSpan({ cls: "gp-session-task-name" });
+      const show = (task: SessionTask | null) => {
+        name.setText(sessionTaskLabel(task));
+        button.buttonEl.setAttr("title", sessionTaskTitle(task));
+      };
+      show(form.task);
+      button.onClick(() => {
         void this.options
           .tasks()
           // A note that cannot be read leaves the list short, not the dialog stuck.
@@ -120,11 +132,12 @@ class SessionFormModal extends Modal {
           .then((tasks) => {
             new SessionTaskModal(this.app, tasks, (task) => {
               form.task = task;
-              button.setButtonText(sessionTaskLabel(task));
+              show(task);
             }).open();
           });
       });
     });
+    this.taskRow.settingEl.addClass("gp-session-task-row");
     this.buildTimes();
     this.statusRow = new Setting(this.contentEl)
       .setName("Status")
