@@ -763,7 +763,7 @@ plugin's own fields. Three rules look like leftovers and are not:
   re-render, and the dialog has no `.gp-root` for `.gp-root .gp-hidden`. (0,3,0), over
   `.setting-item`'s `display: flex`.
 
-The date and time boxes have no `step`: the form never holds seconds (CLAUDE.md, 0.7.3).
+The date and time boxes have no `step`: the form never holds seconds (HISTORY.md, 0.7.3).
 
 ### 20. One ghost icon button, one size token, one focus ring in the Review dialog.
 
