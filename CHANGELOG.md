@@ -80,6 +80,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   picker. A line under them shows when the session ends, worked out the way the
   log line is written. Task and Status are hidden for a break. **Delete** sits
   at the left, apart from **Cancel** and **Save**.
+- **The Task button in the session form** cuts a long task name with "…", so
+  the dialog no longer scrolls sideways. Hover shows the full name.
+- **One look for the same control.** The three faces in the focus note card
+  and in the session form's note box are round chips, as in Review sessions
+  (they were wide buttons). On a phone the card is a little shorter. The small
+  icon buttons (pencil, list, ✕, ⋯, ‹ ›) share one round shape and one focus
+  ring. The section labels and hint lines in the timer panel's settings are a
+  step darker, for contrast.
+- **Touch sizes.** In Review sessions on a phone or tablet, the note editor's
+  **Cancel** and **Save** and a row's **⋯** and pencil are 44px tall.
 - A session logged in a file named in another script's digits can be read, but
   changes to it are refused ("line changed") until **Convert old log lines**
   renames the file.
