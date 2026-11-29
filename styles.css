@@ -234,6 +234,13 @@
   --gp-control-gap: 12px;
   --gp-icon-btn-size: 42px;
   --gp-icon-svg-size: 20px;
+
+  /* The ghost icon button (0.7.3): a round, fill-less button that holds one
+     16px glyph — the note row's pencil and list, the card's ✕, and the Review
+     sessions dialog's ‹ ›, pencil and ⋯. One size for all of them, and one
+     touch size (Mobile & touch redefines it): before this token the panel's
+     were 28px circles and the dialog's Obsidian's 28×24 rounded squares. */
+  --gp-ghost-btn-size: 28px;
 }
 
 /* The one semantic token that READS Obsidian's palette. It cannot live on
@@ -1086,7 +1093,7 @@ body {
   font-weight: var(--gp-weight-strong);
   text-transform: uppercase;
   letter-spacing: var(--gp-tracking-eyebrow);
-  color: var(--text-faint);
+  color: var(--text-muted);
   margin-top: var(--gp-space-8);
   margin-bottom: var(--gp-space-4);
 }
@@ -1102,7 +1109,7 @@ body {
    control. */
 .gp-settings-hint {
   font-size: var(--gp-text-micro);
-  color: var(--text-faint);
+  color: var(--text-muted);
   line-height: 1.35;
   margin-top: var(--gp-space-2);
   margin-bottom: var(--gp-space-4);
@@ -4043,7 +4050,7 @@ body {
 }
 
 /* The panel's ✕ (0.7.3), at the title row's right end; the status sits just
-   before it. A 28px round ghost icon button, as the note row's pencil and
+   before it. A round ghost icon button (--gp-ghost-btn-size), as the note row's pencil and
    list below: muted, no fill, never Obsidian's button look — (0,3,1), over
    app.css's button rules (DESIGN.md entry 14). Centred on the row (the row
    lines its two words up by baseline, which an icon has none of), and pulled
@@ -4056,9 +4063,9 @@ body {
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
+  width: var(--gp-ghost-btn-size);
+  height: var(--gp-ghost-btn-size);
+  min-width: var(--gp-ghost-btn-size);
   padding: 0;
   margin: calc(-1 * var(--gp-space-3));
   margin-left: 0;
@@ -4123,23 +4130,28 @@ body {
   gap: var(--gp-control-gap);
 }
 
-/* --- Faces: three equal toggles, one row --- */
+/* --- Faces: three round chips at the row's start (0.7.3; three wide slabs
+   until then). The one face picker: the card, the note dialog, the session
+   form's note box and the Review dialog's editor all draw this. --- */
 .gp-note-faces {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--gp-control-gap);
+  grid-template-columns: repeat(3, auto);
+  justify-content: start;
+  gap: var(--gp-space-3);
   /* The group's aria-label is for a screen reader; Obsidian would show it as
      a tooltip over the whole row. The faces put theirs back below. */
   --no-tooltip: true;
 }
 
 .gp-note .gp-note-faces button.gp-note-face {
-  height: var(--gp-control-h);
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
   padding: 0;
   border: none;
-  border-radius: var(--gp-radius-md);
-  background-color: var(--interactive-normal);
-  box-shadow: var(--input-shadow);
+  border-radius: var(--gp-radius-pill);
+  background-color: var(--background-modifier-hover);
+  box-shadow: none;
   color: var(--text-muted);
   cursor: pointer;
   transition:
@@ -4150,8 +4162,9 @@ body {
   --no-tooltip: false;
 }
 
+/* A step darker than the chip's own wash, which is already the hover grey. */
 .gp-note .gp-note-faces button.gp-note-face:hover {
-  background-color: var(--interactive-hover);
+  background-color: color-mix(in srgb, var(--text-normal) 12%, transparent);
   color: var(--text-normal);
 }
 
@@ -4171,6 +4184,9 @@ body {
 .gp-note .gp-note-faces button.gp-note-face svg {
   width: 20px;
   height: 20px;
+  min-width: 20px;
+  min-height: 20px;
+  flex-shrink: 0;
   stroke-width: 2px;
 }
 
@@ -4303,7 +4319,7 @@ body {
 .gp-note .gp-note-faces button.gp-note-face:focus-visible {
   outline: var(--gp-focus-ring-width) solid var(--gp-focus-ring-color);
   outline-offset: var(--gp-focus-ring-offset);
-  box-shadow: var(--input-shadow);
+  box-shadow: none;
 }
 
 .gp-note .gp-note-faces button.gp-note-face[aria-pressed="true"]:focus-visible {
@@ -4573,7 +4589,7 @@ body.is-phone .gp-session-field {
    words: at least the buttons' height, so it sits level with the pencil and
    the list. Only then — words with no face stay as tall as their lines. */
 .gp-last-note.gp-last-note-empty .gp-last-note-body {
-  min-height: 28px;
+  min-height: var(--gp-ghost-btn-size);
 }
 
 /* Beside a chip, at least the chip's height: a face with no words puts the
@@ -4621,7 +4637,7 @@ body.is-phone .gp-session-field {
   margin-right: calc(-1 * var(--gp-space-3));
 }
 
-/* 28px round ghost icon buttons, muted, no fill: never Obsidian's filled
+/* Round ghost icon buttons (--gp-ghost-btn-size), muted, no fill: never Obsidian's filled
    button look. (0,3,1), over app.css's `button:not(.clickable-icon)` (0,1,1)
    and `.is-tablet button:not(.clickable-icon)` (0,2,1) on specificity, not on
    load order (DESIGN.md entry 14). */
@@ -4631,9 +4647,9 @@ body.is-phone .gp-session-field {
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
+  width: var(--gp-ghost-btn-size);
+  height: var(--gp-ghost-btn-size);
+  min-width: var(--gp-ghost-btn-size);
   padding: 0;
   margin: 0;
   border: none;
@@ -5134,6 +5150,7 @@ body:not(.is-mobile) .modal.gp-review-modal {
   height: var(--gp-control-h);
   padding: 0 var(--gp-space-4);
   border: none;
+  border-radius: var(--gp-radius-sm);
   background-color: transparent;
   box-shadow: none;
   color: var(--text-accent);
@@ -5143,6 +5160,20 @@ body:not(.is-mobile) .modal.gp-review-modal {
 
 .gp-review .gp-review-bar button.gp-review-latest:hover {
   background-color: var(--background-modifier-hover);
+}
+
+/* The dialog's icon buttons — ‹ › here and in the calendar, the pencil, ⋯ —
+   are Obsidian's .clickable-icon (its hover wash, its faded inactive look),
+   given the plugin's ghost shape: the panel's pencil and this dialog's were
+   two shapes for one job. (0,2,1), over `.clickable-icon` (0,1,0); the small
+   ⓘ keeps its own size by its (0,3,1) rule. */
+.gp-review button.clickable-icon {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--gp-ghost-btn-size);
+  height: var(--gp-ghost-btn-size);
+  padding: 0;
+  border-radius: var(--gp-radius-pill);
 }
 
 /* --- The calendar, under the date ---
@@ -5431,11 +5462,12 @@ body:not(.is-mobile) .modal.gp-review-modal {
   font-weight: var(--gp-weight-strong);
 }
 
-/* The year shown: filled with the ink, a neutral like the day shown. */
+/* The year shown: the neutral fill of the day shown and the month shown —
+   "where you are" is said one way in the calendar. */
 .gp-review .gp-review-cal-years button.gp-review-cal-year[aria-pressed="true"] {
-  background-color: var(--text-normal);
+  background-color: var(--background-modifier-border);
   box-shadow: none;
-  color: var(--background-secondary);
+  color: var(--text-normal);
 }
 
 .gp-review .gp-review-cal-years button.gp-review-cal-year[aria-disabled="true"] {
@@ -5665,8 +5697,14 @@ body:not(.is-mobile) .modal.gp-review-modal {
   font-size: var(--gp-text-caption);
 }
 
-.gp-review .gp-review-row.is-break button.gp-review-more {
-  margin-block: calc(-1 * var(--gp-space-2));
+/* ⋯ is taller than a line of the task's name: lifted so its dots sit on the
+   first line's middle, not under it. */
+.gp-review .gp-review-row button.gp-review-more {
+  margin-top: calc(-1 * var(--gp-space-1));
+}
+
+.gp-review .gp-review-list .gp-review-row.is-break button.gp-review-more {
+  margin-block: calc(-1 * var(--gp-space-3));
 }
 
 .gp-review-row.is-break .gp-review-time {
@@ -5977,10 +6015,10 @@ body:not(.is-mobile) .modal.gp-review-modal {
 }
 
 .gp-note.gp-review-editor .gp-note-faces button.gp-note-face svg {
-  width: 18px;
-  height: 18px;
-  min-width: 18px;
-  min-height: 18px;
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  min-height: 20px;
   flex-shrink: 0;
 }
 
@@ -6057,22 +6095,33 @@ body:not(.is-mobile) .modal.gp-review-modal {
   color: var(--text-muted);
 }
 
+/* A text button, as "Latest" in the date bar: accent words, no fill, the
+   hover wash. (The underline is for a link inside a sentence — "Fix".) Its
+   words line up with the rows' right edge. */
 .gp-review .gp-review-footer button.gp-review-open-log {
-  height: auto;
-  padding: var(--gp-space-2);
+  height: var(--gp-control-h);
+  padding: 0 var(--gp-space-4);
   border: none;
+  border-radius: var(--gp-radius-sm);
   background-color: transparent;
   box-shadow: none;
   color: var(--text-accent);
-  font-size: var(--gp-text-caption);
+  font-size: var(--gp-text-label);
   cursor: pointer;
 }
 
 .gp-review .gp-review-footer button.gp-review-open-log:hover {
-  text-decoration: underline;
+  background-color: var(--background-modifier-hover);
 }
 
-/* --- Focus: the plugin's ring on every button of the dialog's own --- */
+/* --- Focus: the plugin's ring on every button of the dialog's own ---
+   Each rule also puts its button's RESTING box-shadow back, or Obsidian's
+   `button:focus-visible` / `.clickable-icon:focus-visible` grey halo shows
+   with or in place of the ring (DESIGN.md entry 15, "one focus rule per
+   resting look"). The first list's buttons each set their own shadow at
+   (0,3,1), which already out-ranks the halo. Until the 0.7.3 consistency pass
+   the icon buttons and "Add a session" were in neither list: half the
+   dialog's buttons showed the accent ring and half the grey halo. */
 .gp-review .gp-review-bar button.gp-review-date:focus-visible,
 .gp-review .gp-review-bar button.gp-review-latest:focus-visible,
 .gp-review .gp-review-cal-header button.gp-review-cal-month:focus-visible,
@@ -6086,6 +6135,18 @@ body:not(.is-mobile) .modal.gp-review-modal {
 .gp-review .gp-review-footer button.gp-review-open-log:focus-visible {
   outline: var(--gp-focus-ring-width) solid var(--gp-focus-ring-color);
   outline-offset: var(--gp-focus-ring-offset);
+}
+
+.gp-review button.clickable-icon:focus-visible {
+  outline: var(--gp-focus-ring-width) solid var(--gp-focus-ring-color);
+  outline-offset: var(--gp-focus-ring-offset);
+  box-shadow: none;
+}
+
+.gp-review .gp-review-footer button.gp-review-add:focus-visible {
+  outline: var(--gp-focus-ring-width) solid var(--gp-focus-ring-color);
+  outline-offset: var(--gp-focus-ring-offset);
+  box-shadow: var(--input-shadow);
 }
 
 /* =========================================================================
@@ -6114,6 +6175,12 @@ body.is-tablet {
      layout, and is exactly how it would survive review. */
   --gp-control-h: var(--gp-tap-min);
   --gp-segmented-inset: 8px; /* Comfortable touch target (above the 44px Apple HIG minimum) */
+
+  /* Every ghost icon button, in the panel and in the Review sessions dialog.
+     Under the 44px floor on purpose (0.7.3's call): they sit in rows of text,
+     two side by side, and each has a larger neighbour or a menu for the same
+     job. */
+  --gp-ghost-btn-size: 36px;
 }
 
 /* Obsidian mobile renders the app at a larger base scale, so the desktop glyph
@@ -6250,21 +6317,9 @@ body.is-tablet .gp-last-note-face:not(.gp-hidden) + .gp-last-note-body {
   min-height: 36px;
 }
 
-/* The note row's buttons and the card's ✕ at the panel's touch size (0.7.3),
-   and the plain label level with them. (0,4,2), over the base (0,3,1). */
-body.is-mobile .gp-last-note .gp-last-note-tools button.gp-last-note-btn,
-body.is-tablet .gp-last-note .gp-last-note-tools button.gp-last-note-btn,
-body.is-mobile .gp-note .gp-note-title-row button.gp-note-close,
-body.is-tablet .gp-note .gp-note-title-row button.gp-note-close {
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-}
-
-body.is-mobile .gp-last-note.gp-last-note-empty .gp-last-note-body,
-body.is-tablet .gp-last-note.gp-last-note-empty .gp-last-note-body {
-  min-height: 36px;
-}
+/* The note row's buttons, the card's ✕ and the plain label level with them
+   take their touch size from --gp-ghost-btn-size (redefined at the top of
+   this section). */
 
 /* The ✕'s pull-in grows with it, so the card's title row stays its height. */
 body.is-mobile .gp-note .gp-note-title-row button.gp-note-close,
@@ -6296,13 +6351,20 @@ body.is-tablet .gp-note {
   --gp-control-gap: 14px; /* as .gp-controls-row on touch */
 }
 
+body.is-mobile .gp-note .gp-note-faces button.gp-note-face,
+body.is-tablet .gp-note .gp-note-faces button.gp-note-face {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+}
+
 body.is-mobile .gp-note .gp-note-faces button.gp-note-face svg.svg-icon,
 body.is-tablet .gp-note .gp-note-faces button.gp-note-face svg.svg-icon {
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   /* WebKit flex-SVG sliver floor (DESIGN.md entry 6.1). */
-  min-width: 24px;
-  min-height: 24px;
+  min-width: 20px;
+  min-height: 20px;
   flex-shrink: 0;
 }
 
@@ -6340,13 +6402,13 @@ body.is-tablet .gp-review {
   --gp-review-cell: 40px;
 }
 
-/* The dialog's icon buttons (‹ ›, the pencil, ⋯) are Obsidian's
-   .clickable-icon, 28px tall on a phone: up to a finger. */
-body.is-mobile .gp-review button.clickable-icon,
-body.is-tablet .gp-review button.clickable-icon {
-  min-width: 36px;
-  min-height: 36px;
-  justify-content: center;
+/* The dialog's icon buttons (‹ ›, the pencil, ⋯) take their touch size from
+   --gp-ghost-btn-size; the small ⓘ, which sets its own size, is brought up
+   to the same finger size here. */
+body.is-mobile .gp-review .gp-review-head button.gp-review-hint-btn,
+body.is-tablet .gp-review .gp-review-head button.gp-review-hint-btn {
+  min-width: var(--gp-ghost-btn-size);
+  min-height: var(--gp-ghost-btn-size);
 }
 
 /* Touch: the row's quiet controls always shown (no hover to find them), the
@@ -6371,9 +6433,29 @@ body.is-tablet .gp-note.gp-review-editor .gp-note-faces button.gp-note-face svg.
   min-height: 20px;
 }
 
+/* The touch floor (DESIGN.md, "Button sizes"): a button that is the only way
+   to do something is at least --gp-tap-floor (44px); 36px is for one with a
+   larger neighbour, a menu or a key for the same job. Three of the dialog's
+   are the only way: the editor's Cancel and Save (were 40px), a row's ⋯
+   (Edit times, Delete) and its pencil (were 36px). The two icon buttons pull
+   their extra 8px back in, so no row grows. */
 body.is-mobile .gp-note.gp-review-editor .gp-note-actions button.gp-note-btn,
 body.is-tablet .gp-note.gp-review-editor .gp-note-actions button.gp-note-btn {
-  height: 40px;
+  height: var(--gp-tap-floor);
+}
+
+body.is-mobile .gp-review .gp-review-row button.gp-review-more,
+body.is-tablet .gp-review .gp-review-row button.gp-review-more,
+body.is-mobile .gp-review .gp-review-row button.gp-review-edit-note,
+body.is-tablet .gp-review .gp-review-row button.gp-review-edit-note {
+  width: var(--gp-tap-floor);
+  height: var(--gp-tap-floor);
+  margin-block: calc(-1 * var(--gp-space-2));
+}
+
+body.is-mobile .gp-review .gp-review-list .gp-review-row.is-break button.gp-review-more,
+body.is-tablet .gp-review .gp-review-list .gp-review-row.is-break button.gp-review-more {
+  margin-block: calc(-1 * var(--gp-space-6));
 }
 
 body.is-mobile .gp-review .gp-review-summary-row button.gp-review-chip,

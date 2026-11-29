@@ -64,8 +64,8 @@ text. The ring colour now sits in a `body` block and the elevations on `.gp-time
 padding included — was tuned and approved without them, and a border adds 2px to each button, so
 `.gp-btn` and `.gp-reset-button` say `border: none` and `--gp-rule` is gone. Bringing them back is a
 design decision, not a fix. `tests/designTokens.test.ts` forbids a `:root` token that reads anything
-not itself declared on `:root`. Five plugin surfaces render outside the view
-container and a `.gp-root`-scoped block misses all five — invisibly, because the timer panel, where
+not itself declared on `:root`. Six plugin surfaces render outside the view
+container and a `.gp-root`-scoped block misses all six — invisibly, because the timer panel, where
 anyone would look to check, is fine:
 
 - `.gp-status*` — built from `addStatusBarItem()` in [main.ts](main.ts)
@@ -81,6 +81,10 @@ anyone would look to check, is fine:
   logged session dialog, [sessionModals.ts](sessionModals.ts) (0.7.2). The card's own rules are scoped `.gp-note`, never
   `.gp-root`, so they reach it; its hidden parts take `.gp-note .gp-hidden`, since the dialog has
   no `.gp-root` for `.gp-root .gp-hidden`
+- `.gp-review-modal` and everything under `.gp-review` — the Review sessions dialog,
+  [reviewModal.ts](reviewModal.ts) (0.7.3) — and `.gp-session-modal` with its `.gp-session-*` rows,
+  [sessionModals.ts](sessionModals.ts). Each hides its own parts (`.gp-review .gp-hidden`,
+  `.modal.gp-session-modal .gp-hidden`), for the same reason
 
 **Layer 0 — Obsidian's own variables.** Not ours. Listed above.
 
@@ -137,6 +141,150 @@ the structure that made Classic the implicit default in the first place, moved d
   substitutes token _text_, so an `em` cap still resolves against each element's own font-size —
   which is the point, since a type-scale change then cannot make the cap too small. In px it
   silently could.
+
+## Components
+
+One entry per kind of element: what it looks like, which class to reuse, and its states. Build new
+UI from these before writing a new rule. Where the plugin builds the control itself, it follows
+this section; **where Obsidian builds it (a `Setting` row, `addButton`, a `Modal`'s own ✕), it is
+left as Obsidian draws it** — chrome inherits. The review that wrote this section, with every
+measured size, is `.claude/note-review-0.7.3/UI-CONSISTENCY.md`.
+
+Sizes read "desktop / touch". Touch is `body.is-mobile` and `body.is-tablet`.
+
+### Buttons
+
+| Kind                  | Reuse                                                                                                                                                                | Size                                                                                                          | Look                                                                       | States                                                                                                                                                                                                                      |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Panel button**      | `.gp-btn`; `.gp-icon-btn` for one glyph, `.gp-btn-primary` for Start, `.gp-btn-full` for the task button                                                             | 42px / 56px square (`--gp-icon-btn-size`), never under 44px (`--gp-tap-floor`); full: 60px, 12px 16px padding | `--gp-radius-lg`, `--interactive-normal`, no border                        | hover `--interactive-hover`; pressed `scale(0.95)`; primary is the accent                                                                                                                                                   |
+| **Card button**       | `.gp-note-btn` with `.gp-note-save` or `.gp-note-clear`                                                                                                              | `--gp-control-h` (32px / 50px; 44px in the Review dialog's editor on touch)                                   | `--gp-radius-md`, `--gp-text-label`, medium                                | Save is plain until there is something to save (`can-save` on the card), then the accent. Clear and Cancel are words only; Clear's hover ink is `--text-error`. Inactive: `aria-disabled="true"`, `--text-faint`, no shadow |
+| **Dialog button**     | Obsidian's own: `Setting.addButton`, `setCta()`, `markDestructive()` ([confirmModal.ts](confirmModal.ts)); a plain `<button>` in a dialog's footer ("Add a session") | Obsidian's (`--input-height`)                                                                                 | Obsidian's                                                                 | One call to action a dialog, at the right. A destructive button stands alone at the left (`.gp-session-has-delete`). Two answers of equal weight get no call to action (the long-session and recovery questions)            |
+| **Ghost icon button** | `.gp-last-note-btn`, `.gp-note-close`; in the Review dialog Obsidian's `.clickable-icon` (styled by `.gp-review button.clickable-icon`)                              | `--gp-ghost-btn-size`: 28px / 36px, round; a session row's ⋯ and pencil are 44px on touch                     | no fill, `--text-muted`, a 16px glyph with a `min-width` floor (entry 6.1) | hover: `--background-modifier-hover` and `--text-normal`. Inactive (`aria-disabled`): Obsidian's 0.4 opacity. The small ⓘ (`.gp-review-hint-btn`, 14px glyph) is the one smaller size                                       |
+| **Text button**       | `.gp-review-latest`, `.gp-review-open-log`                                                                                                                           | `--gp-control-h` high, 8px side padding                                                                       | `--text-accent` words, `--gp-text-label`, `--gp-radius-sm`, no fill        | hover: `--background-modifier-hover`. Muted variant, for a low-key action: `.gp-reset-button` (`--text-muted`, micro)                                                                                                       |
+| **Inline link**       | `.gp-review-fix`                                                                                                                                                     | the line's own height                                                                                         | `--text-accent`, medium, inside a sentence                                 | hover: underline. The underline is only for a link inside a sentence                                                                                                                                                        |
+
+Every plugin-built `<button>` is named `ancestor … button.class`, (0,3,1) or more, so it out-ranks
+app.css's `button:not(.clickable-icon)` and `.is-tablet button:not(.clickable-icon)` on
+specificity (entries 14 and 15). Inactive is always `aria-disabled="true"`, never `disabled`
+(entry 15). Hover text on a control that already has a name is `title`, never `setTooltip()`
+(entry 9).
+
+### Choices
+
+| Kind                  | Reuse                                                                     | Size                                                           | Look                                                          | States                                                                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Toggle**            | `.gp-toggle`                                                              | 44×24px                                                        | pill track, 18px knob                                         | on: the accent                                                                                                                                                                              |
+| **Segmented control** | `.gp-segmented` and `.gp-segmented-btn`                                   | `--gp-control-h` track, `--gp-segmented-inset`                 | `--gp-radius-sm` track, `--gp-radius-xs` segments, micro      | chosen: the accent                                                                                                                                                                          |
+| **Filter chip**       | `.gp-review-chip`                                                         | pill, 4px 12px padding; 36px high on touch                     | `--gp-text-caption`, `--background-secondary`, 1px inset line | on (`aria-pressed`): accent tint, accent ink, a check                                                                                                                                       |
+| **Small pill**        | `.gp-review-cal-today`, `.gp-review-cal-year`                             | pill, micro or caption                                         | 1px inset line, no fill                                       | hover wash; the year shown takes the neutral fill                                                                                                                                           |
+| **Add chip**          | `.gp-column-chip` (settings tab)                                          | pill, 26px / 36px                                              | dashed line, `--font-ui-smaller`                              | hover: solid line and wash                                                                                                                                                                  |
+| **Face picker**       | `.gp-note-faces` and `.gp-note-face`, inside any `.gp-note`               | 32px / 36px round, 20px glyph                                  | `--background-modifier-hover` fill, `--text-muted`            | chosen (`aria-pressed`): the accent. One picker for the card, the note dialog, the session form's note box and the Review dialog's editor (three wide slabs in the first three until 0.7.3) |
+| **Face shown**        | `.gp-last-note-face` (the panel); `.gp-review-face` (a row of the dialog) | 32px / 36px with a 20px glyph; 28px with a 16px glyph in a row | round, `--background-modifier-hover`, `--text-muted`          | never a colour for a mood                                                                                                                                                                   |
+| **Tag**               | `.gp-review-tag`                                                          | micro, 0 4px padding                                           | `--gp-radius-xs`, `--background-modifier-hover`               | none                                                                                                                                                                                        |
+
+What "chosen" looks like says what kind of choice it is. **The accent, solid:** the one option
+picked from a set (task, station, face, segment, toggle). **The accent, tinted:** a filter that is
+on. **A neutral fill** (`--background-modifier-border`): where you are (the day shown, the month
+shown, the year shown).
+
+### Text boxes and pickers
+
+| Kind                 | Reuse                                                                                    | Look                                                                                                           |
+| -------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| **Note box**         | `textarea.gp-note-text`                                                                  | `--gp-radius-md`, `--gp-text-body`, two lines growing to five, no grip; focus is the plugin's ring, inset 1px  |
+| **Panel number box** | `.gp-settings-row input[type="number"]`                                                  | 80px wide, `--gp-control-h`, `--gp-radius-sm`, tabular digits                                                  |
+| **Panel dropdown**   | `.gp-settings-select.dropdown` (both classes, entry "the panel's dropdown" in the tests) | `--gp-control-h`, `--gp-radius-sm`, Obsidian's chevron, the plugin's ring                                      |
+| **Date button**      | `.gp-review-date`; the calendar's month button `.gp-review-cal-month`                    | `--gp-control-h`, `--gp-radius-sm`, `--gp-text-body`, strong, tabular digits                                   |
+| **Dialog field**     | `.gp-session-field` with `.gp-session-input`                                             | Obsidian's input: `--input-height`, `--input-radius`, `--font-ui-small`; the label above it, `--font-ui-small` |
+
+### Lists and rows
+
+| Kind              | Reuse                                                                  | Look                                                          | States                                                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **Picker row**    | `.gp-task-item` (a `div` with `tabindex`, entry 9); `.gp-station-item` | `--gp-radius-md`, `--gp-text-label`, 6px 12px / 14px padding  | hover `--background-modifier-hover`; chosen: the accent, with a tick                                                                     |
+| **Session row**   | `.gp-review-row`                                                       | `--gp-radius-md`, 8px padding, three columns (two on a phone) | hover: 4% of `--text-normal`, lighter than a control's wash on purpose; none while its editor is open. Its controls are quiet (entry 17) |
+| **Calendar cell** | `.gp-review-cal-day`, `.gp-review-cal-month-cell`                      | `--gp-review-cell` 36px / 40px, `--gp-radius-md`              | hover wash; shown: neutral fill; no log: `--text-faint`, not a button                                                                    |
+| **Empty state**   | `.gp-task-empty`; one line: `.gp-review-empty`                         | centred, muted                                                | none                                                                                                                                     |
+
+### Words
+
+| Kind                               | Reuse                                                                                                | Look                                                                                                                                                                         |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Section label**                  | `.gp-task-btn-label`, `.gp-task-group-header`, `.gp-note-title`, `.gp-settings-section-label`        | `--gp-text-micro`, strong, upper case, `--gp-tracking-eyebrow`, `--text-muted`                                                                                               |
+| **Hint line**                      | `.gp-note-hint`, `.gp-review-hint`, `.gp-task-empty-hint`; `.gp-settings-hint` in the settings panel | `--gp-text-caption`, `--text-muted`, line height 1.35 (the settings panel's stays micro: its lines are written to fit the 260px column at that size)                         |
+| **Status line**                    | `.gp-review-status`, `.gp-review-editor-message`, `.gp-note-status`                                  | `role="status"`, `--gp-text-caption` (micro in the card's title row), `--text-muted`. It says what happened in two or three words: "Saved", "Not saved", "Note saved"        |
+| **Warning**                        | `.gp-review-warning`                                                                                 | a 14px triangle in `--text-warning`, the words muted, a Fix link after them. Words alone turn `--text-warning` only when the control beside them stops working (`.is-stale`) |
+| **Error in an Obsidian-built row** | `.gp-setting-note`, `.gp-setting-error`; `.gp-setting-note-info` for a plain note                    | `--font-ui-smaller`, `--text-error` (info: muted), under the row, never a Notice for a field's own problem                                                                   |
+| **Numbers**                        | any time, length or count                                                                            | `font-variant-numeric: tabular-nums`                                                                                                                                         |
+
+Plugin-built words use the `--gp-text-*` steps; words inside an Obsidian-built row use
+Obsidian's `--font-ui-*`, so they match the row they sit in.
+
+### Meters
+
+| Kind          | Reuse                                                          | Look                                                                                    |
+| ------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| **Goal ring** | the status bar glyph; `.gp-review-ring` in a calendar cell     | a faint track and an arc from 12 o'clock                                                |
+| **Bar**       | `progress.gp-review-meter` (72×5px), `.gp-review-cal-mini-bar` | pill ends, no inline style: the fraction arrives as `--gp-review-progress` on a wrapper |
+
+The Review dialog's rings, bars and meter share one ink, `--gp-review-ring-ink`, mixed from the
+fraction where that number is set. Progress is never the only signal: the words beside it say it.
+
+### Dialogs
+
+- **Width.** `.gp-confirm-modal` and `.gp-note-modal`: `min(24em, 90vw)`. `.gp-review-modal`: 560px.
+  All scoped `body:not(.is-mobile)`; a phone keeps Obsidian's bottom sheet.
+- **Title and ✕.** Obsidian's, with one shared rule that sets the ✕ on the title's line. A new
+  dialog adds its class to that rule's list.
+- **Separators.** 1px `--background-modifier-border`: under a sticky top block, over a footer,
+  between a form's groups. Never a heavier line or a filled band.
+- **Footer.** Actions at the right, a destructive one alone at the left, a status line between them
+  when the dialog stays open after an action.
+- **Frames.** A card in the panel has a 1px line and `--gp-radius-lg`; the same parts inside a
+  dialog have none (`.gp-note-in-modal`). A popover: `--gp-radius-lg`, `--background-secondary`,
+  `--shadow-s`.
+
+### Focus, radii and touch sizes
+
+- **One focus ring**: `outline: var(--gp-focus-ring-width) solid var(--gp-focus-ring-color)`,
+  offset `--gp-focus-ring-offset`; inset (`--gp-focus-ring-offset-inset`) inside any box that clips.
+  Each focus rule also puts the button's resting `box-shadow` back, or Obsidian's grey halo shows
+  as well (entries 15 and 20). Obsidian-built controls keep Obsidian's own focus look.
+- **Radii by role.** Pill: round buttons, chips, meters. `--gp-radius-lg`: panel buttons, cards,
+  lists, popovers. `--gp-radius-md`: rows, cells, card buttons, the note box. `--gp-radius-sm`:
+  controls of `--gp-control-h` (date button, dropdown, number box, text buttons). `--gp-radius-xs`:
+  parts inside a control (segments, tags).
+- **Sizes.** See the next section.
+
+### Button sizes: which one, when
+
+Five sizes, chosen by what the button is for. Sizes read desktop / touch.
+
+| Tier        | Size                                                               | Use it when                                                                                           | Examples                                                                      |
+| ----------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| **Main**    | 42px / 56px (`--gp-icon-btn-size`)                                 | It is what the panel was opened for, pressed many times a day without looking                         | Start, Pause, Stop, Skip, ±5, the music controls                              |
+| **Control** | 32px / 50px (`--gp-control-h`, `--gp-tap-min`)                     | It changes a setting or commits a small form in the plugin's own UI; pressed now and then, on purpose | the card's Save and Clear, the date button, Low / Mid / High, "Latest", Reset |
+| **Host**    | Obsidian's, 30px / 44px                                            | Obsidian builds the row or the dialog's footer. Match the host; never restyle                         | Cancel, Save, Delete, "Add a session"                                         |
+| **Quiet**   | 28px / 36px round (`--gp-ghost-btn-size`); a face chip 32px / 36px | It sits inside a line of content and must not compete with it                                         | the pencil, the list, ✕, ⋯, ‹ ›, the faces                                    |
+| **Inline**  | the line's own height / 36px                                       | It is a word or a mark inside a sentence or a row                                                     | "Fix", "Add a note", ⓘ                                                        |
+
+To pick a tier, ask in this order:
+
+1. **Did Obsidian build the surface** (a `Setting` row, a dialog's button row)? Host.
+2. **Is it the reason the surface exists?** Main in the timer panel, Control anywhere else.
+3. **Does it sit inside content?** Quiet for a glyph, Inline for words.
+
+**The touch floor.** On a phone or tablet a button that is the **only way** to do something is at
+least 44px (`--gp-tap-floor`). 36px is allowed only when a larger button, a menu or a key does the
+same job. Nothing is under 36px. That is why three Quiet and Control buttons in the Review dialog
+are 44px on touch and their neighbours are not: the editor's Cancel and Save (the only way to keep
+or drop the words), a row's ⋯ (the only way to Edit times or Delete) and its pencil (the only way
+to edit a note there). The others have another route: ‹ › have the calendar, ✕ has the pencil that
+brings the card back, "With notes" is a filter nobody needs. A button raised to the floor inside a
+row pulls the extra height back with a negative `margin-block`, so the row does not grow. A test
+holds the three to the token.
+
+On the desktop there is no floor: a pointer hits 28px, and the tiers differ only in weight.
 
 ## Do not break
 
@@ -531,8 +679,8 @@ under (0,2,1). The rest of the card's rules look like tidy-up targets and are no
   property inherits, so the group's `true` reaches the faces and must be reset there, or "Rough",
   "Okay" and "Good" vanish on hover.
 - **One focus rule per resting look.** Obsidian's `button:focus-visible` draws a grey halo; each
-  focus rule puts its own button's resting `box-shadow` back — `var(--input-shadow)` for a face at
-  rest and for Save, `none` for a pressed face, Clear and any inactive button — each at least as
+  focus rule puts its own button's resting `box-shadow` back — `var(--input-shadow)` for Save,
+  `none` for a face (a round chip with no shadow since 0.7.3), Clear and any inactive button — each at least as
   specific as the look it mirrors, and after it.
 - **The status icon's 12px floor is on every platform.** The check is a flex item of an inline-flex
   span: entry 6.1's WebKit sliver case.
@@ -547,6 +695,94 @@ under (0,2,1). The rest of the card's rules look like tidy-up targets and are no
   pull-up margin off by specificity. The dialog's width cap is `.gp-note-modal`'s, beside the
   confirmation dialog's; a phone keeps its bottom sheet.
 - **The faces' reduced-motion rule has the faces' base selector**, (0,3,1), and follows it (rule 4).
+
+### 16. The Review dialog's top block and footer stick to the scroller's very edge.
+
+`.gp-review-top` (date bar, calendar, summary) and `.gp-review-footer` are `position: sticky`
+against whichever box of the dialog scrolls: `.modal` on the desktop, `.modal-content` on a phone.
+Chromium sticks a box **inside** the scroller's padding (16px, `--size-4-4`), so with `top: 0` the
+rows showed through a 16px strip above the bar and below the footer. Four things hold it:
+
+- **`top` and `bottom` are `calc(-1 * var(--size-4-4, var(--gp-space-7)))`**, the modal's padding,
+  negative. "Tidying" either to 0 brings the strip back, and only while scrolled.
+- **The footer's `margin-bottom` is the same negative length and its `padding-bottom` the positive
+  one.** The padding fills the strip; the margin gives that room back at the end of the list.
+- **Both paint `--modal-background`.** They are the dialog's own ground passing over the rows;
+  transparent, the rows show through the whole block.
+- **The top block's `z-index` is above the footer's.** The calendar popover hangs from the top
+  block (a sticky box is its containing block), so it has to cover the rows and the footer.
+
+The whole dialog still scrolls as one box; nothing inside `.gp-review` has `overflow: auto`.
+
+### 17. A row's quiet controls fade by opacity, and only where something can hover.
+
+⋯, the pencil and "Add a note" carry `gp-review-quiet`: `opacity: 0` until the row is hovered,
+holds the focus, has its editor open (`is-editing`) or its menu open (`is-menu-open`).
+
+- **Opacity only.** Never `display`, `visibility` or `pointer-events`: the controls stay in the tab
+  order, and a focused one shows its whole row's through `:focus-within`. Hidden any other way, a
+  keyboard user tabs through invisible stops, or past the controls altogether.
+- **Three rules show them where nothing hovers**, each out-ranking the base: `@media (hover: none)`
+  (one class heavier than the base, on purpose), and `body.is-mobile` / `body.is-tablet`. Remove
+  one and a touch screen that reports hover, or a phone with a mouse, loses the only way to a note.
+- **`is-menu-open` is set by the dialog** while the row's ⋯ menu shows, since the pointer has left
+  the row for the menu.
+- **The reduced-motion rule has the base selector exactly**, and follows it (entry 4).
+
+### 18. The open calendar's room is a class the dialog sets and a measured number.
+
+The calendar popover is `position: absolute` over the rows. On a short day it reached past the
+dialog, whose scroll box cut it off, so while it is open the rows' frame keeps
+`min-height: 280px`: `.gp-review.is-calendar-open .gp-review-frame`.
+
+- **The class, not `:has()`.** `:has(.gp-review-popover:not(.gp-hidden))` is the obvious selector
+  and the community plugin review's lint rejects it (0.7.1). `reviewModal.ts` toggles
+  `is-calendar-open` beside the popover's `gp-hidden`.
+- **280px is measured**: a six-week month of rings with the calendar's footer, under the pinned top
+  block. A taller cell (`--gp-review-cell`), another footer row or a larger type step needs it
+  measured again; too small, and the calendar hangs over "Add a session".
+- **The popover's width is arithmetic on the same cell**: seven cells, six gaps, its padding and
+  border. Change the grid's gap or the cell and the two stay in step only through that `calc()`.
+
+### 19. The session form lets one button shrink, and hides rows by its own rule.
+
+The form ([sessionModals.ts](sessionModals.ts)) is Obsidian `Setting` rows with a line of the
+plugin's own fields. Three rules look like leftovers and are not:
+
+- **The Task row's chain of `min-width: 0`.** app.css gives every button `white-space: nowrap` and
+  lets a row's control column grow to its content, so a long task name made the button, the row and
+  the dialog wider than the dialog. `.gp-session-task-row > .setting-item-control` is
+  `flex: 1 1 0; min-width: 0`, the button `min-width: 0; max-width: 100%`, and the name sits in
+  `.gp-session-task-name`, a box of its own, because a button is a flex box and only a box inside
+  it can cut its text with an ellipsis. Take out any link and the sideways scrollbar is back. The
+  whole name is the button's `title` (entry 9).
+- **`.gp-session-buttons.gp-session-has-delete > .setting-item-control > button:first-child`** has
+  `margin-inline-end: auto`. It puts Delete alone at the left only when the row has a Delete; on
+  "Add a session" the first button is Cancel, and it stays at the right.
+- **`.modal.gp-session-modal .gp-hidden`.** The Task and Status rows hide for a break without a
+  re-render, and the dialog has no `.gp-root` for `.gp-root .gp-hidden`. (0,3,0), over
+  `.setting-item`'s `display: flex`.
+
+The date and time boxes have no `step`: the form never holds seconds (CLAUDE.md, 0.7.3).
+
+### 20. One ghost icon button, one size token, one focus ring in the Review dialog.
+
+Until the 0.7.3 consistency pass the same button was built two ways: a 28px circle in the panel
+(`.gp-last-note-btn`, `.gp-note-close`) and Obsidian's 28×24 rounded square in the Review dialog
+(`.clickable-icon`); and half that dialog's buttons took the plugin's accent ring on focus while
+the icon buttons and "Add a session" took Obsidian's grey halo.
+
+- **`--gp-ghost-btn-size`** (28px, 36px in the touch tier) sizes all of them. No rule gives one a
+  width or height by hand; a test fails a raw length on any of the three selectors.
+- **`.gp-review button.clickable-icon`** keeps Obsidian's class for what it gives (the hover wash,
+  the 0.4 opacity when `aria-disabled`) and sets only the shape. It is (0,2,1); the small ⓘ keeps
+  its own size by a (0,3,1) rule, and gets the touch size back by name in the touch section.
+- **Every button `reviewModal.ts` builds is in a `:focus-visible` rule with the ring.** A test
+  reads the classes out of the file, so a new button without one fails. The icon buttons' rule
+  says `box-shadow: none` and "Add a session"'s `var(--input-shadow)`: each puts its resting shadow
+  back over app.css's halo (entry 15).
+- **⋯ is lifted 2px** (`margin-top`), and pulled in further on a break's thin row: at 28px it is
+  taller than a line of the task's name.
 
 ## Build
 

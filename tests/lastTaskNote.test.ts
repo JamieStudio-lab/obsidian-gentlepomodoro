@@ -812,8 +812,12 @@ describe("the Last time line's styles", () => {
 
   it("draws the two buttons as 28px round ghost icons, out-ranking app.css (0.7.3)", () => {
     const btn = ".gp-last-note .gp-last-note-tools button.gp-last-note-btn";
-    expect(decl(btn, "width")).toBe("28px");
-    expect(decl(btn, "height")).toBe("28px");
+    // The size is the ghost icon button's token, shared with the card's ✕ and
+    // the Review sessions dialog's icon buttons (DESIGN.md, Components).
+    expect(decl(":root", "--gp-ghost-btn-size")).toBe("28px");
+    expect(decl(btn, "width")).toBe("var(--gp-ghost-btn-size)");
+    expect(decl(btn, "height")).toBe("var(--gp-ghost-btn-size)");
+    expect(decl(btn, "min-width")).toBe("var(--gp-ghost-btn-size)");
     expect(decl(btn, "flex")).toBe("none");
     expect(decl(btn, "border-radius")).toBe("var(--gp-radius-pill)");
     expect(decl(btn, "background-color")).toBe("transparent");
@@ -835,7 +839,8 @@ describe("the Last time line's styles", () => {
       expect(sel).toMatch(/ button\./);
     }
     const close = ".gp-note .gp-note-title-row button.gp-note-close";
-    expect(decl(close, "width")).toBe("28px");
+    expect(decl(close, "width")).toBe("var(--gp-ghost-btn-size)");
+    expect(decl(close, "height")).toBe("var(--gp-ghost-btn-size)");
     expect(decl(close, "background-color")).toBe("transparent");
     expect(decl(close, "box-shadow")).toBe("none");
     expect(decl(`${close}:focus-visible`, "outline")).toBe(
@@ -844,14 +849,27 @@ describe("the Last time line's styles", () => {
   });
 
   it("makes the buttons and the ✕ 36px on a phone or tablet (0.7.3)", () => {
-    const touch = rules.find(
+    // One redefinition in the touch tier, for both body classes; no rule
+    // sets a ghost button's size by hand, which would leave one of them
+    // behind the next time the size moves.
+    const tier = rules.find((r) => r.sel.replace(/\s+/g, " ") === "body.is-mobile, body.is-tablet");
+    expect(tier?.body).toMatch(/--gp-ghost-btn-size:\s*36px;/);
+    const sized = rules.filter(
       (r) =>
-        r.sel.includes(
-          "body.is-mobile .gp-last-note .gp-last-note-tools button.gp-last-note-btn"
-        ) && r.sel.includes("body.is-tablet .gp-note .gp-note-title-row button.gp-note-close")
+        /gp-last-note-btn|gp-note-close/.test(r.sel) &&
+        /(^|[\s;{])(min-)?(width|height):/.test(r.body) &&
+        !/svg/.test(r.sel)
     );
-    expect(touch?.body).toMatch(/width:\s*36px/);
-    expect(touch?.body).toMatch(/height:\s*36px/);
+    expect(sized.length).toBeGreaterThan(0);
+    for (const r of sized) {
+      for (const m of r.body.matchAll(/(?:^|[\s;{])(?:min-)?(?:width|height):\s*([^;]+);/g)) {
+        expect(m[1], r.sel).toBe("var(--gp-ghost-btn-size)");
+      }
+    }
+    // The plain label stays level with them at either size.
+    expect(decl(".gp-last-note.gp-last-note-empty .gp-last-note-body", "min-height")).toBe(
+      "var(--gp-ghost-btn-size)"
+    );
   });
 
   it("is a touch larger on a phone or tablet", () => {
