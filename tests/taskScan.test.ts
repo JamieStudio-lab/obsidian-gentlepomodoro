@@ -597,6 +597,24 @@ describe("marker maintenance reaches wherever the counter can write", () => {
     }
   });
 
+  it("reaches a note whose only marker is a time standing alone, while the time is on (0.7.4)", async () => {
+    // The sweep skips a note with no 🍅 in it before reading its lines; with
+    // the time on, a ⏱️ must get it read too. And with the time off, that
+    // ⏱️ is the user's and no sweep may count it or take it.
+    const only = { "inbox/time.md": "- [ ] Only a time ⏱️ 2h 📅 2026-09-05" };
+
+    expect((await scanAllPomodoroMarkersInVault(vault(only).app, true)).markersAffected).toBe(1);
+    expect((await scanAllPomodoroMarkersInVault(vault(only).app, false)).markersAffected).toBe(0);
+
+    const on = vault(only);
+    await removeAllPomodoroMarkersInVault(on.app, true);
+    expect(on.written).toEqual({ "inbox/time.md": "- [ ] Only a time 📅 2026-09-05" });
+
+    const off = vault(only);
+    await removeAllPomodoroMarkersInVault(off.app, false);
+    expect(off.written).toEqual({});
+  });
+
   it("sweeps the whole vault through EVERY wrapper, not just the two 'all' ones", async () => {
     // Repair and Remove-misplaced are the write paths whose reach this widened,
     // and they had no whole-vault assertion at all — the two tests above drive
@@ -681,13 +699,30 @@ describe("the marker sweep cannot be re-narrowed to a folder", () => {
       // three lines, so matching the literal text passes or fails on formatting
       // rather than on the parameter list.
       const signature = loader.slice(at, loader.indexOf(")", at)).replace(/\s+/g, "");
-      expect(signature, `${name} must take only the app`).toBe(`exportfunction${name}(app:App`);
+      // Since 0.7.4 also `loneTime`, a boolean (the time setting unless the
+      // caller says): whether a ⏱️ time standing alone is the plugin's to act
+      // on. Still no room for a folder. The slice stops at the default's `)`.
+      expect(signature, `${name} must take only the app and loneTime`).toBe(
+        `exportfunction${name}(app:App,loneTime=timeMarkerOn(`
+      );
     }
   });
 
   it("has no call site that hands one a path", () => {
     // main.ts is where the narrowing lived, so this is where it would return.
-    expect(main).not.toMatch(/InVault\(\s*this\.app,/);
+    // The one second argument is the time setting (0.7.4), a boolean.
+    const calls = [...main.matchAll(/InVault\(([^)]*)\)/g)].map((call) =>
+      call[1].replace(/\s+/g, "")
+    );
+    // Remove all reads it once, into `loneTime`, so the dialog's count and the
+    // delete cannot differ.
+    expect(calls).toHaveLength(7);
+    for (const call of calls) {
+      expect(["this.app,this.settings.pomodoroCountShowsTime", "this.app,loneTime"]).toContain(
+        call
+      );
+    }
+    expect(main).toContain("const loneTime = this.settings.pomodoroCountShowsTime;");
   });
 });
 

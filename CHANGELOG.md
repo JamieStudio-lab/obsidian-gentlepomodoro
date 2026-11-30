@@ -4,6 +4,37 @@ All notable changes to **Gentle Pomodoro** are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.4] — 2026-11-30
+
+**The time you have focused on a task, written on the task.**
+
+### Added
+
+- **Add the focus time on the task** (Settings → Tasks, off by default). Each
+  focus session you finish adds its active time to the task's line, to the
+  nearest minute, as a stopwatch field. Requested in
+  [#9](https://github.com/JamieStudio-lab/obsidian-gentlepomodoro/issues/9).
+  - It is a setting of its own, separate from **Count pomodoros on the task**.
+    With both on: `- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-12-01`. With the time
+    alone: `- [ ] Write docs ⏱️ 1h 15m ⏳ 2026-12-01`.
+  - The time starts from when you turn it on. Sessions from before are not
+    added, so a task counted earlier shows more 🍅 than its time covers.
+  - Turn it off and the time stops growing. It stays on the task. To clear the
+    times, use **Remove all** while the setting is still on: once it is off, a
+    time that stands alone is your own text, and no tool touches it.
+  - With "Split at the switch", a task gets every part of the session that was
+    logged for it.
+  - While the setting is on, a `⏱️` time you wrote yourself at the end of a
+    task, such as an estimate `⏱️ 2h`, counts as its focus time and is added
+    to. While it is off, no count, Repair or Remove moves it or deletes it.
+    A `⏱️` inside the task's own words is always left alone. Only the exact
+    forms the plugin writes are read: `⏱️ 45m`, `⏱️ 2h`, `⏱️ 1h 15m`.
+  - Check, Repair and the Remove tools treat the time as they treat the count.
+    They reach a time that stands alone only while the setting is on.
+  - As with the count, the time is part of the task's name in the daily log. A
+    query that groups sessions by task name and strips `🍅 N` needs to strip
+    the `⏱️` field too.
+
 ## [0.7.3] — 2026-11-29
 
 **Close the focus note card, and review every logged day in one place.**

@@ -1408,6 +1408,28 @@ describe("LogManager — how a session ends (0.6.9)", () => {
     expect(parseLogLine(lines()[0])?.values.get("Total")).toBe("60");
   });
 
+  it("says how long the counted session's line was, for the 🍅 counter's time (0.7.4)", async () => {
+    const { lm } = manager();
+    expect(lm.lastLineSeconds).toBe(0);
+    at(9, 0, 0);
+    lm.startSession("focus", "No Task", 25);
+    at(9, 10, 0);
+    lm.pauseSession();
+    at(9, 15, 0);
+    lm.resumeSession();
+    at(9, 30, 0);
+    expect(await lm.endSession("finished")).toBe(true);
+    // Active time, as Total has it: 30 minutes less the 5 paused.
+    expect(lm.lastLineSeconds).toBe(25 * 60);
+
+    // One that does not count leaves it alone.
+    at(10, 0, 0);
+    lm.startSession("focus", "No Task", 25);
+    at(10, 0, 30);
+    expect(await lm.endSession("finished")).toBe(false);
+    expect(lm.lastLineSeconds).toBe(25 * 60);
+  });
+
   it("with no log folder, writes nothing but a whole session still counts", async () => {
     // The 🍅 and the long-break count do not depend on keeping a log.
     const { lm, plugin, vault } = manager();
@@ -1877,6 +1899,85 @@ describe("LogManager on a real clock — the tail it writes (0.7.0)", () => {
     const ids = read(vault).map((line) => line.get("Session"));
     expect(ids).toHaveLength(2);
     expect(ids[1]).toBe(ids[0]);
+  });
+
+  it("gives the 🍅 counter's time every part of a split session logged for the last task (0.7.4)", async () => {
+    // A, then B, then A again: the log credits A with 15 minutes, and the
+    // time on A's line must say the same. The last part alone was 5.
+    const { vault, plugin, lm } = writable();
+    plugin.settings.taskSwitchLogging = "split";
+    at(9, 0);
+    lm.startSession("focus", "A", 25, "Projects/A.md");
+    at(9, 10);
+    lm.updateTask("B", "Projects/B.md");
+    at(9, 20);
+    lm.updateTask("A", "Projects/A.md");
+    at(9, 25);
+    await lm.endSession("finished");
+    expect(read(vault)).toHaveLength(3);
+    expect(lm.lastLineSeconds).toBe(15 * 60);
+  });
+
+  it("gives the time to the task linked at the end, not to the last line's (review: B's minutes on A)", async () => {
+    // A 10m, B 14m30s, A 30s: the last part is under a minute and is merged
+    // into B's, so the last LINE is B's 15 minutes. A is owed its own 10.
+    const { vault, plugin, lm } = writable();
+    plugin.settings.taskSwitchLogging = "split";
+    at(9, 0, 0);
+    lm.startSession("focus", "A", 25, "Projects/A.md");
+    at(9, 10, 0);
+    lm.updateTask("B", "Projects/B.md");
+    at(9, 24, 30);
+    lm.updateTask("A", "Projects/A.md");
+    at(9, 25, 0);
+    await lm.endSession("finished");
+    expect(read(vault).map((line) => line.get("Total"))).toEqual(["600", "900"]);
+    expect(lm.lastLineSeconds).toBe(600);
+  });
+
+  it("keeps a 🆔 task's earlier parts when it was renamed mid-session (review)", async () => {
+    const { plugin, lm } = writable();
+    plugin.settings.taskSwitchLogging = "split";
+    at(9, 0);
+    lm.startSession("focus", "Write docs", 25, "Projects/A.md", "abc123");
+    at(9, 10);
+    lm.updateTask("B", "Projects/B.md");
+    at(9, 15);
+    lm.updateTask("Write the docs", "Projects/A.md", "abc123");
+    at(9, 25);
+    await lm.endSession("finished");
+    expect(lm.lastLineSeconds).toBe(20 * 60);
+  });
+
+  it("keeps the parts from before a task got its 🆔 mid-session (review round 2)", async () => {
+    const { plugin, lm } = writable();
+    plugin.settings.taskSwitchLogging = "split";
+    at(9, 0);
+    lm.startSession("focus", "Write docs", 25, "Projects/A.md");
+    at(9, 10);
+    lm.updateTask("Other", "Projects/A.md");
+    at(9, 20);
+    lm.updateTask("Write docs", "Projects/A.md");
+    at(9, 22);
+    // The line gained a 🆔: the same task, told to the log as a rename.
+    lm.updateTask("Write docs", "Projects/A.md", "abc123", true);
+    at(9, 25);
+    await lm.endSession("finished");
+    // 10 minutes before the switch and 5 after it; "Other", same note, none.
+    expect(lm.lastLineSeconds).toBe(15 * 60);
+  });
+
+  it("starts the time anew with every session that counts (review: nothing held it to that)", async () => {
+    const { lm } = writable();
+    at(9, 0);
+    lm.startSession("focus", "A", 25, "Projects/A.md");
+    at(9, 25);
+    await lm.endSession("finished");
+    at(10, 0);
+    lm.startSession("focus", "A", 25, "Projects/A.md");
+    at(10, 10);
+    await lm.endSession("finished");
+    expect(lm.lastLineSeconds).toBe(10 * 60);
   });
 
   it("says what opened a session, and a resume keeps it", async () => {

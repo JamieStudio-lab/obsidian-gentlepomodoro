@@ -2,7 +2,7 @@
 
 A calm Pomodoro timer for Obsidian. Instead of a ticking clock, a picture changes slowly from day to night as you focus. Link a session to a task from the Tasks plugin, and keep a daily log you can read with Dataview.
 
-> **v0.7.3 (beta).** In the Obsidian [Community Plugins catalog](https://obsidian.md/plugins?id=gentle-pomo). See [Install](#install).
+> **v0.7.4 (beta).** In the Obsidian [Community Plugins catalog](https://obsidian.md/plugins?id=gentle-pomo). See [Install](#install).
 
 ## Features
 
@@ -32,7 +32,11 @@ A calm Pomodoro timer for Obsidian. Instead of a ticking clock, a picture change
 - From a folder, the picker shows tasks with a scheduled (⏳) or due (📅) date, grouped as Overdue, Today, Tomorrow and later, up to 3 days ahead by default (5, 7, 14 or 30 in the settings). Overdue tasks always show. The two note options also show tasks with no date.
 - A linked task stays linked when you change where to find tasks. Ticking it off unlinks it (at the end of the session, if one is under way).
 - **🍅 count** (opt-in, beta — it edits your task files): each focus session you finish adds to a `🍅 N` count on the task's line, placed before the Tasks fields so its dates keep working: `- [ ] Write docs 🍅 3 ⏳ 2025-12-23`. A `🍅` you typed in the task's own text is left alone.
-- **Count tools**: versions up to 0.5.0 wrote the count after a task's dates, which broke them. **Check**, **Repair** and **Remove** find and fix those lines across the whole vault. **Remove all** takes every count out — back up first. They act on any `🍅 N` after a task's dates, whoever typed it, and **Remove all** also on one at the end of a task's text. Cancelled and in-progress tasks are included. The tools that write ask first, with exact counts.
+- **⏱️ Focus time** (opt-in, beta — it edits your task files): each focus session you finish adds its time to the task's line, `- [ ] Write docs ⏱️ 1h 15m ⏳ 2025-12-23`. It is a separate setting from the count; with both on the line reads `🍅 3 ⏱️ 1h 15m`.
+  - The time starts when you turn it on. Turn it off and it stops growing, but stays on the task.
+  - While it is on, a `⏱️ 2h` you wrote yourself at the end of a task counts as its focus time. While it is off, nothing touches it.
+  - Like the count, the time is part of the task's name in the daily log.
+- **Count tools**: versions up to 0.5.0 wrote the count after a task's dates, which broke them. **Check**, **Repair** and **Remove** find and fix those lines across the whole vault. **Remove all** takes every count out — back up first. They act on any `🍅 N` after a task's dates, whoever typed it, and **Remove all** also on one at the end of a task's text. While the focus time is on, they act on `⏱️` times too. Cancelled and in-progress tasks are included. The tools that write ask first, with exact counts.
 
 ### 📊 Daily focus goal
 
@@ -119,7 +123,7 @@ On Obsidian 1.13 and later, the settings open on a list of pages, each showing i
 | **Daily log**                                                   | Log folder, day starts at, task switch, ask about long sessions, this device's name. Buttons: Open today's log, Check log, Convert old log lines, Refresh task names, Export sessions.                                                  |
 | **Focus note**                                                  | **Offer a focus note**, **Show “Last time” under the task**, and a button that opens the card for the last session.                                                                                                                     |
 | **Log tables**                                                  | See [Log tables](#log-tables).                                                                                                                                                                                                          |
-| **Tasks**                                                       | Where to find tasks, tasks folder, show task picker, how many days ahead; the 🍅 count and its tools.                                                                                                                                   |
+| **Tasks**                                                       | Where to find tasks, tasks folder, show task picker, how many days ahead; the 🍅 count, the ⏱️ focus time and their tools.                                                                                                              |
 
 A warning sign on **Music** means a link that isn't a YouTube link. On **Daily log**, it means a folder the log's tools can't use, such as the vault's top level. On **Focus note**, it means the note is on but no log folder is set, so notes have nowhere to go.
 
@@ -349,7 +353,7 @@ if (pomo && date) {
 ## Files the plugin reads and writes
 
 - **Task picker**: when you open it, reads the notes **Where to find tasks** points at, and the linked task's note.
-- **Linked task**: reads its note to keep its name current and to see when you tick it off. With the 🍅 count on, it edits only that task's line.
+- **Linked task**: reads its note to keep its name current and to see when you tick it off. With the 🍅 count or the focus time on, it edits only that task's line.
 - **Daily log**: writes one file a day in your log folder, with the day's goal at the top, and reads today's for the goal. When a task with a `🆔` is renamed, its past lines in that folder take the new name.
 - **Log tools**: **Check log** only reads. **Convert old log lines** rewrites the files it changes; a day's file named in other digits (Obsidian in Arabic, Persian, Bengali or Nepali) is renamed, or merged into the 0–9 file and moved to the trash. **Add a session** and **Review sessions** write only the day they're about.
 - **Focus note**: saving or clearing one edits only the `Note` field on that session's line, in the file it was logged to. The words you haven't saved stay on this device. Changing one in **Review sessions** is an ordinary fix of that line.

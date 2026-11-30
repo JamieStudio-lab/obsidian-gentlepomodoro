@@ -703,6 +703,16 @@ export class LogManager {
    * line's Overtime; its other fields are the tail's (EndedBy, Planned, Cycle,
    * Dropped), written as given.
    */
+  /**
+   * The active seconds the last counted session gave the task linked at its
+   * end: the whole session, or with "Split at the switch" every part logged
+   * for that task (A, then B, then A again gives A both of its parts, as the
+   * log does). Set anew by every session that counts, never added to. Set before
+   * endSession resolves true; the 🍅 counter's time (0.7.4) reads it straight
+   * after, while the end is still claimed.
+   */
+  lastLineSeconds = 0;
+
   async endSession(status: "finished" | "cancelled", end: SessionEnd = {}): Promise<boolean> {
     const open = this.currentSession;
     // After dispose it stays saved, for the next start to offer (F19): a
@@ -733,6 +743,20 @@ export class LogManager {
       // lines, not sessions.
       if (loggedTotalSeconds(session) < MIN_SESSION_SECONDS) return false;
       const parts = segmentLogs(session, closed);
+      // The parts logged for the task linked at the end — the session's own,
+      // not the last LINE's: a last part under a minute is merged into the
+      // part before it, another task's (A 10m, B 14m30s, A 30s logs A 600 and
+      // B 900, and A is owed 10 minutes, not B's 15). A task with a 🆔 is the
+      // same task under any name, so one renamed mid-session keeps its
+      // earlier parts; and one that got its 🆔 mid-session keeps the parts
+      // from before it had one, which carry its name and no 🆔.
+      const own = (part: SessionLog) =>
+        part.taskPath === session.taskPath &&
+        ((session.taskId !== undefined && part.taskId === session.taskId) ||
+          (part.taskId === undefined && part.taskName === session.taskName));
+      this.lastLineSeconds = parts
+        .filter(own)
+        .reduce((sum, part) => sum + loggedTotalSeconds(part), 0);
       const written = await this.writeLog(parts);
       // Unload can land during the write; the reloaded plugin's store is
       // another, and this one's must hear nothing more.

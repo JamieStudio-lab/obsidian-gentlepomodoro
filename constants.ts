@@ -234,6 +234,7 @@ export const DEFAULT_SETTINGS: GentlePomoSettings = {
   dailyFocusGoalMinutes: 120,
   goalNoticeEnabled: true,
   incrementPomodoroCountOnFinish: false,
+  pomodoroCountShowsTime: false,
   musicUrl: "",
   musicUrl2: "",
   musicUrl3: "",

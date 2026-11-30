@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import {
   TASK_LINE_REGEX,
   normalizeTaskText,
@@ -7,6 +7,10 @@ import {
   taskLineName,
   taskNameAfterEdit,
   parsePomodoroCount,
+  parsePomodoroMinutes,
+  addSessionToMarker,
+  setTimeMarkerSource,
+  taskLineKey,
   incrementPomodoroCount,
   repairPomodoroMarkerPlacement,
   repairPomodoroMarkersInContent,
@@ -931,7 +935,15 @@ describe("which 🍅 is the counter's — review round 1", () => {
   });
 });
 
-describe("the 🍅 readers agree with each other on generated lines", () => {
+describe.each([
+  ["on", true],
+  ["off", false],
+])("the 🍅 readers agree with each other on generated lines — the time %s", (_state, timeOn) => {
+  // Both ways (0.7.4): "Add the focus time" decides whether a time standing
+  // alone is a marker, for every reader at once.
+  beforeAll(() => setTimeMarkerSource(() => timeOn));
+  afterAll(() => setTimeMarkerSource(() => false));
+
   // A seeded generator (no Math.random: a failure must replay) over the
   // pieces a task line is made of, glued with and without spaces.
   const PIECES = [
@@ -948,6 +960,16 @@ describe("the 🍅 readers agree with each other on generated lines", () => {
     "🍅2",
     "🍅 4 (2024-01-01)",
     "🍅 5 (Sunday)",
+    // The time field (0.7.4): whole, bare, loose, and its halves on their own,
+    // so the generator also builds one out of a `🍅 3` and a `⏱️ 2h`.
+    "🍅 6 ⏱️ 1h 15m",
+    "🍅 7 \u23F1 45m",
+    "🍅 8 ⏱️ 1h15m",
+    "🍅 9 ⏱️ 90 min",
+    "⏱️ 2h",
+    "⏱️ 10m",
+    "⏱️",
+    "15m",
     "⏳ 2026-10-01",
     "📅 2026-10-05",
     "🗓️ 2026-10-06",
@@ -993,7 +1015,10 @@ describe("the 🍅 readers agree with each other on generated lines", () => {
         // A `🍅 N` glued onto a field emoji is the one shape the counter's
         // own write can turn into a count (CANONICAL_TAIL_REGEX), so it is
         // left to the targeted tests rather than to the invariants here.
-        const afterMarker = /🍅\s*\d+(?:\s*\([^)]*\))?$/u.test(text);
+        // (A time glued onto one is the same shape: the space the write puts
+        // behind it makes it a time standing alone.)
+        const afterMarker =
+          /(?:🍅\s*\d+(?:\s*\([^)]*\)|\s+⏱\uFE0F?\s*[\dhm ]+)?|⏱\uFE0F?\s*[\dhm ]+)$/u.test(text);
         const fieldEmoji = /^[⏳⌛📅📆🗓🛫➕✅❌⛔🏁🔺🔽🔥⏫⏬🔼🔁🆔]/u.test(piece);
         const glue =
           j === 0 || piece.startsWith("^") || (next(5) === 0 && !(afterMarker && fieldEmoji));
@@ -1015,10 +1040,16 @@ describe("the 🍅 readers agree with each other on generated lines", () => {
    */
   function typedSnippets(line: string): string[] {
     const out: string[] = [];
-    for (const match of line.matchAll(/🍅\s*\d+(?:\s*\(\d{4}-\d{2}-\d{2}\))?/gu)) {
+    // Its own pattern for the marker, time field included — not the code's.
+    const marker =
+      /🍅\s*\d+(?:\s*\(\d{4}-\d{2}-\d{2}\)|\s+⏱\uFE0F?\s*(?:\d+h \d{1,2}m|\d+h|\d{1,2}m)(?!\S))?/gu;
+    for (const match of line.matchAll(marker)) {
       const start = match.index ?? 0;
       const end = start + match[0].length;
-      if (start > 0 && !/\s/u.test(line[start - 1])) out.push(line.slice(start - 1, end));
+      // (Glued: the 🍅 and its number only. A time behind it is not that
+      // 🍅's — it may be the plugin's own, standing alone.)
+      const counted = start + (/^🍅\s*\d+/u.exec(match[0])?.[0].length ?? 0);
+      if (start > 0 && !/\s/u.test(line[start - 1])) out.push(line.slice(start - 1, counted));
       const word = /^\s*[A-Za-z(*=[]/u.exec(line.slice(end));
       if (word) out.push(line.slice(start, end + word[0].length));
     }
@@ -1033,6 +1064,7 @@ describe("the 🍅 readers agree with each other on generated lines", () => {
       checked++;
       for (const written of [
         incrementPomodoroCount(line),
+        ...(timeOn ? [incrementPomodoroCount(line, 1500)] : []),
         repairPomodoroMarkerPlacement(line),
         removeMisplacedPomodoroMarker(line),
         removeAnyPomodoroMarker(line),
@@ -1047,10 +1079,42 @@ describe("the 🍅 readers agree with each other on generated lines", () => {
     for (const line of lines(30000)) {
       const count = parsePomodoroCount(line);
       const text = squash(removeAnyPomodoroMarker(line));
-      const incremented = incrementPomodoroCount(line);
+      // One more on the count and no time added. With the time on, a write
+      // always comes with the session's seconds: here none.
+      const incremented = incrementPomodoroCount(line, timeOn ? 0 : undefined);
       const repaired = repairPomodoroMarkerPlacement(line);
       const trimmed = removeMisplacedPomodoroMarker(line);
       const context = `line: ${line}`;
+
+      // The time field (0.7.4). With the time off a write sees only the time
+      // behind a count, and leaves it as it is.
+      const minutesNow = parsePomodoroMinutes(line);
+      expect(parsePomodoroMinutes(incremented), context).toBe(minutesNow);
+      expect(parsePomodoroMinutes(repaired), context).toBe(minutesNow);
+      const body = (written: string) => written.replace(/^- \[.\] /u, "");
+      // A count is not a rename, with a time or without one. Left out: a name
+      // whose count is glued to the text before it — the name loses a
+      // priority emoji, and a count written in front of one lands inside a
+      // tag glued onto it. That was a rename before the time field too.
+      const notRenamed = (written: string, seconds?: number) => {
+        const name = taskLineName(body(written));
+        if (/\S🍅/u.test(name)) return;
+        const again = body(incrementPomodoroCount(written, seconds));
+        expect(taskNameAfterEdit(name, again), context).toBe(name);
+      };
+      notRenamed(incremented, timeOn ? 0 : undefined);
+      if (timeOn) {
+        // With the time on it moves with its count and with nothing else.
+        const minutes = parsePomodoroMinutes(line);
+        const timed = incrementPomodoroCount(line, 1500);
+        expect(parsePomodoroCount(timed), context).toBe(count + 1);
+        expect(parsePomodoroMinutes(timed), context).toBe(minutes + 25);
+        expect(squash(removeAnyPomodoroMarker(timed)), context).toBe(text);
+        expect(repairPomodoroMarkerPlacement(timed), context).toBe(timed);
+        expect(removeMisplacedPomodoroMarker(timed), context).toBe(timed);
+        notRenamed(timed);
+        notRenamed(timed, 1500);
+      }
 
       expect(parsePomodoroCount(incremented), context).toBe(count + 1);
       expect(parsePomodoroCount(repaired), context).toBe(count);
@@ -1262,5 +1326,401 @@ describe("taskMatchKey reads tags as Tasks does", () => {
   it("takes a tag before an 🆔 or ⛔ at the end, as Tasks does", () => {
     expect(taskMatchKey("Plan launch #x⛔y ⏳ 2026-10-01")).toBe("Plan launch #x⛔y");
     expect(taskMatchKey("Write #paper📅 2026-09-30")).toBe("Write #paper");
+  });
+});
+
+describe("the counter's focus time (0.7.4, issue #9)", () => {
+  beforeAll(() => setTimeMarkerSource(() => true));
+  afterAll(() => setTimeMarkerSource(() => false));
+
+  // `🍅 N ⏱️ 1h 15m`: the time rides inside the counter's own marker, so every
+  // rule about the marker — whose it is, where it sits, that a count is not a
+  // rename — holds for the time without a second copy of it.
+  const MIN = 60;
+
+  it.each([
+    [
+      "a first session",
+      "- [ ] Write docs ⏳ 2026-10-01",
+      25,
+      "- [ ] Write docs 🍅 1 ⏱️ 25m ⏳ 2026-10-01",
+    ],
+    [
+      "added to the time already there",
+      "- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01",
+      25,
+      "- [ ] Write docs 🍅 4 ⏱️ 1h 40m ⏳ 2026-10-01",
+    ],
+    [
+      "a whole hour has no minutes",
+      "- [ ] Write docs 🍅 1 ⏱️ 35m",
+      25,
+      "- [ ] Write docs 🍅 2 ⏱️ 1h",
+    ],
+    [
+      "minutes under ten are not padded",
+      "- [ ] Write docs 🍅 1 ⏱️ 40m",
+      25,
+      "- [ ] Write docs 🍅 2 ⏱️ 1h 5m",
+    ],
+    [
+      "a count from before the time was on starts its time now",
+      "- [ ] Write docs 🍅 3 🆔 abc123",
+      50,
+      "- [ ] Write docs 🍅 4 ⏱️ 50m 🆔 abc123",
+    ],
+    [
+      "a marker after the fields heals with its time",
+      "- [ ] Write docs ⏳ 2026-10-01 🍅 3 ⏱️ 50m",
+      25,
+      "- [ ] Write docs 🍅 4 ⏱️ 1h 15m ⏳ 2026-10-01",
+    ],
+    [
+      "in front of a block reference",
+      "- [ ] Write docs ^abc",
+      25,
+      "- [ ] Write docs 🍅 1 ⏱️ 25m ^abc",
+    ],
+    ["many hours", "- [ ] Write docs 🍅 40 ⏱️ 99h 50m", 25, "- [ ] Write docs 🍅 41 ⏱️ 100h 15m"],
+  ])("writes the time — %s", (_label, line, minutes, after) => {
+    expect(incrementPomodoroCount(line, minutes * MIN)).toBe(after);
+  });
+
+  it("rounds a session to the nearest minute", () => {
+    expect(incrementPomodoroCount("- [ ] Write docs", 25 * MIN + 29)).toBe(
+      "- [ ] Write docs 🍅 1 ⏱️ 25m"
+    );
+    expect(incrementPomodoroCount("- [ ] Write docs", 25 * MIN + 30)).toBe(
+      "- [ ] Write docs 🍅 1 ⏱️ 26m"
+    );
+  });
+
+  it("writes no time while there is none to show", () => {
+    expect(incrementPomodoroCount("- [ ] Write docs", 20)).toBe("- [ ] Write docs 🍅 1");
+    expect(incrementPomodoroCount("- [ ] Write docs 🍅 1 ⏱️ 25m", 20)).toBe(
+      "- [ ] Write docs 🍅 2 ⏱️ 25m"
+    );
+  });
+
+  it("keeps a time behind the count when the time is off: it may be the user's own", () => {
+    // The default. A first build dropped it, and with it an estimate typed
+    // after the count by someone who never turned the setting on.
+    expect(incrementPomodoroCount("- [ ] Write docs 🍅 3 ⏱️ 2h ⏳ 2026-10-01")).toBe(
+      "- [ ] Write docs 🍅 4 ⏱️ 2h ⏳ 2026-10-01"
+    );
+    expect(incrementPomodoroCount("- [ ] Write docs ⏳ 2026-10-01 🍅 3 ⏱️ 1h 15m")).toBe(
+      "- [ ] Write docs 🍅 4 ⏱️ 1h 15m ⏳ 2026-10-01"
+    );
+  });
+
+  it("reads the count and the minutes", () => {
+    const line = "- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01";
+    expect(parsePomodoroCount(line)).toBe(3);
+    expect(parsePomodoroMinutes(line)).toBe(75);
+    expect(parsePomodoroMinutes("- [ ] Write docs 🍅 3 ⏱️ 45m")).toBe(45);
+    expect(parsePomodoroMinutes("- [ ] Write docs 🍅 3 ⏱️ 2h")).toBe(120);
+    expect(parsePomodoroMinutes("- [ ] Write docs 🍅 3")).toBe(0);
+    expect(parsePomodoroMinutes("- [ ] Write docs 🍅 3 (2024-01-01)")).toBe(0);
+    expect(parsePomodoroMinutes("- [ ] Write docs")).toBe(0);
+  });
+
+  it("leaves a time the plugin would not write to the user", () => {
+    // The 0.6.9 rule: only what the counter itself writes is part of its marker.
+    for (const typed of [
+      "⏱️ 1h15m",
+      "⏱️ 90 min",
+      "⏱️ 1h 75m",
+      "⏱️ 120m",
+      "⏱️ 1h 15min",
+      "⏱️",
+      "(1h 15m)",
+      "(Sunday)",
+    ]) {
+      const line = `- [ ] Call mum 🍅 2 ${typed}`;
+      expect(parsePomodoroCount(line)).toBe(0);
+      expect(incrementPomodoroCount(line, 25 * MIN)).toBe(`${line} 🍅 1 ⏱️ 25m`);
+    }
+  });
+
+  it("reads a stopwatch typed without its variation selector, and writes it with one", () => {
+    const line = "- [ ] Write docs 🍅 3 \u23F1 1h 15m ⏳ 2026-10-01";
+    expect(parsePomodoroMinutes(line)).toBe(75);
+    expect(incrementPomodoroCount(line, 25 * MIN)).toBe(
+      "- [ ] Write docs 🍅 4 \u23F1\uFE0F 1h 40m ⏳ 2026-10-01"
+    );
+  });
+
+  it("never takes a typed 🍅 with a time and words after it", () => {
+    const line = "- [ ] Buy 🍅 2 ⏱️ 5m of sauce ⏳ 2026-10-01";
+    expect(parsePomodoroMinutes(line)).toBe(0);
+    expect(removeAnyPomodoroMarker(line)).toBe(line);
+  });
+
+  it("Repair keeps the time with the count", () => {
+    expect(repairPomodoroMarkerPlacement("- [ ] Write docs ⏳ 2026-10-01 🍅 3 ⏱️ 1h 15m")).toBe(
+      "- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01"
+    );
+  });
+
+  it("Repair folds two markers into the first one's count and time", () => {
+    expect(
+      repairPomodoroMarkerPlacement("- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01 🍅 1 ⏱️ 25m")
+    ).toBe("- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01");
+  });
+
+  it("Remove takes the time out with the marker", () => {
+    expect(removeAnyPomodoroMarker("- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01")).toBe(
+      "- [ ] Write docs ⏳ 2026-10-01"
+    );
+    expect(removeMisplacedPomodoroMarker("- [ ] Write docs ⏳ 2026-10-01 🍅 3 ⏱️ 1h 15m")).toBe(
+      "- [ ] Write docs ⏳ 2026-10-01"
+    );
+  });
+
+  it("is the same task at every time, as at every count", () => {
+    expect(taskLineKey("Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01")).toBe(
+      taskLineKey("Write docs ⏳ 2026-10-01")
+    );
+  });
+
+  it.each([
+    ["the time moved on", "Write docs 🍅 3 ⏱️ 1h 15m", "Write docs 🍅 4 ⏱️ 1h 40m ⏳ 2026-10-01"],
+    ["the time was turned on", "Write docs 🍅 3", "Write docs 🍅 4 ⏱️ 25m ⏳ 2026-10-01"],
+    ["the time was turned off", "Write docs 🍅 3 ⏱️ 1h 15m", "Write docs 🍅 4 ⏳ 2026-10-01"],
+    ["a first count with its time", "Write docs", "Write docs 🍅 1 ⏱️ 25m ⏳ 2026-10-01"],
+    ["the marker was removed", "Write docs 🍅 3 ⏱️ 1h 15m", "Write docs ⏳ 2026-10-01"],
+  ])("a changed time is not a rename — %s", (_label, previous, text) => {
+    expect(taskNameAfterEdit(previous, text)).toBe(previous);
+  });
+
+  it("is not a rename when a stopwatch the user typed lands next to the count in the name", () => {
+    // The name loses the priority emoji, so the count and the typed ⏱️ 10m
+    // stand side by side in it and read as a time. Found by the generated
+    // lines: every session of such a task was a rename.
+    const name = taskLineName("Write 🍅 1 🔥 ⏱️ 10m draft ⏳ 2026-10-01");
+    expect(taskNameAfterEdit(name, "Write 🍅 2 🔥 ⏱️ 10m draft ⏳ 2026-10-01")).toBe(name);
+    expect(taskNameAfterEdit(name, "Write 🍅 2 ⏱️ 25m 🔥 ⏱️ 10m draft ⏳ 2026-10-01")).toBe(name);
+  });
+
+  it("shows the time in the picker and on the Current task button, stopwatch as an emoji", () => {
+    expect(normalizeTaskTextForDisplay("Write docs 🍅 3 ⏱️ 1h 15m ⏫ ⏳ 2026-10-01 #work")).toBe(
+      "Write docs 🍅 3 ⏱️ 1h 15m ⏫"
+    );
+  });
+
+  it("a real rename beside a time is still a rename", () => {
+    expect(
+      taskNameAfterEdit("Write docs 🍅 3 ⏱️ 1h 15m", "Write the docs 🍅 4 ⏱️ 1h 40m ⏳ 2026-10-01")
+    ).toBe("Write the docs 🍅 4 ⏱️ 1h 40m");
+  });
+});
+
+describe("the focus time without the count (0.7.4: two separate settings)", () => {
+  beforeAll(() => setTimeMarkerSource(() => true));
+  afterAll(() => setTimeMarkerSource(() => false));
+
+  const MIN = 60;
+  const timeOnly = (line: string, minutes: number) =>
+    addSessionToMarker(line, { count: false, seconds: minutes * MIN });
+
+  it.each([
+    ["a first session", "- [ ] Write docs ⏳ 2026-10-01", "- [ ] Write docs ⏱️ 25m ⏳ 2026-10-01"],
+    [
+      "added to the time there",
+      "- [ ] Write docs ⏱️ 50m ⏳ 2026-10-01",
+      "- [ ] Write docs ⏱️ 1h 15m ⏳ 2026-10-01",
+    ],
+    ["no fields", "- [ ] Write docs", "- [ ] Write docs ⏱️ 25m"],
+    ["in front of a block reference", "- [ ] Write docs ^abc", "- [ ] Write docs ⏱️ 25m ^abc"],
+    [
+      "a count already there is kept as it is, never counted on",
+      "- [ ] Write docs 🍅 3 ⏳ 2026-10-01",
+      "- [ ] Write docs 🍅 3 ⏱️ 25m ⏳ 2026-10-01",
+    ],
+    [
+      "a count with a time",
+      "- [ ] Write docs 🍅 3 ⏱️ 1h ⏳ 2026-10-01",
+      "- [ ] Write docs 🍅 3 ⏱️ 1h 25m ⏳ 2026-10-01",
+    ],
+    [
+      "a time written after the fields heals",
+      "- [ ] Write docs ⏳ 2026-10-01 ⏱️ 50m",
+      "- [ ] Write docs ⏱️ 1h 15m ⏳ 2026-10-01",
+    ],
+  ])("writes the time alone — %s", (_label, line, after) => {
+    expect(timeOnly(line, 25)).toBe(after);
+  });
+
+  it("writes nothing for a session under half a minute on a task with no time", () => {
+    const line = "- [ ] Write docs ⏳ 2026-10-01";
+    expect(addSessionToMarker(line, { count: false, seconds: 20 })).toBe(line);
+  });
+
+  it("the count joins a time that stood alone, and the time goes on", () => {
+    expect(incrementPomodoroCount("- [ ] Write docs ⏱️ 50m ⏳ 2026-10-01", 25 * MIN)).toBe(
+      "- [ ] Write docs 🍅 1 ⏱️ 1h 15m ⏳ 2026-10-01"
+    );
+  });
+
+  it("reads a time that stands alone", () => {
+    expect(parsePomodoroMinutes("- [ ] Write docs ⏱️ 1h 15m ⏳ 2026-10-01")).toBe(75);
+    expect(parsePomodoroCount("- [ ] Write docs ⏱️ 1h 15m ⏳ 2026-10-01")).toBe(0);
+    expect(parsePomodoroMinutes("- [ ] Write docs \u23F1 45m")).toBe(45);
+  });
+
+  it("leaves a stopwatch in the task's own words alone, on and off", () => {
+    for (const line of [
+      "- [ ] Run ⏱️ 10m of intervals ⏳ 2026-10-01",
+      "- [ ] Boil eggs⏱️ 6m ⏳ 2026-10-01",
+      "- [ ] Write docs ⏱️ 90 min ⏳ 2026-10-01",
+      "- [ ] Write docs ⏱️ 1h15m",
+    ]) {
+      expect(parsePomodoroMinutes(line)).toBe(0);
+      expect(timeOnly(line, 25)).toContain(line.slice(6, line.indexOf("m", line.indexOf("⏱")) + 1));
+      expect(removeAnyPomodoroMarker(line)).toBe(line);
+    }
+  });
+
+  describe("while the time is off, a time standing alone is the user's", () => {
+    // Someone who never turned the time on may end a task with an estimate,
+    // "Write docs ⏱️ 2h ⏳ …". Nothing may move it or delete it.
+    const line = "- [ ] Write docs ⏱️ 2h ⏳ 2026-10-01";
+    const misplaced = "- [ ] Write docs ⏳ 2026-10-01 ⏱️ 2h";
+    beforeAll(() => setTimeMarkerSource(() => false));
+    afterAll(() => setTimeMarkerSource(() => true));
+
+    it("a 🍅 the user typed in front of it stays theirs (review: a regression from 0.7.3)", () => {
+      // "⏱️ 30m" is text, and text behind a `🍅 N` makes that 🍅 the user's.
+      const typed = "- [ ] Buy 🍅 2 #shop ⏱️ 30m ⏳ 2026-10-01";
+      expect(parsePomodoroCount(typed)).toBe(0);
+      expect(incrementPomodoroCount(typed)).toBe("- [ ] Buy 🍅 2 #shop ⏱️ 30m 🍅 1 ⏳ 2026-10-01");
+      expect(removeAllPomodoroMarkersInContent(typed).content).toBe(typed);
+      expect(removeAnyPomodoroMarker(typed)).toBe(typed);
+    });
+
+    it("two tasks of one name are two tasks when one has an estimate (review: a regression)", () => {
+      expect(taskLineKey("Write docs ⏱️ 2h ⏳ 2026-10-01")).not.toBe(
+        taskLineKey("Write docs ⏳ 2026-10-01")
+      );
+      expect(parsePomodoroMinutes("- [ ] Write docs ⏱️ 2h ⏳ 2026-10-01")).toBe(0);
+    });
+
+    it("changing the estimate by hand is a rename, as any change to the text is", () => {
+      expect(taskNameAfterEdit("Write docs ⏱️ 2h", "Write docs ⏱️ 3h ⏳ 2026-10-01")).toBe(
+        "Write docs ⏱️ 3h"
+      );
+    });
+
+    it("an estimate next to the count only in the NAME is still text (review round 2, against 0.7.3)", () => {
+      // The line keeps them apart; the name has lost the emoji between them.
+      const name = taskLineName("Write 🍅 2 🔥 \u23F1 30m");
+      expect(name.replace(/\s+/g, " ")).toBe("Write 🍅 2 \u23F1 30m");
+      // Deleting the estimate by hand is a rename.
+      expect(taskNameAfterEdit(name, "Write 🍅 2 🔥")).toBe("Write 🍅 2");
+      const dated = taskLineName("Write 🍅 2 📅 2026-10-05 \u23F1 30m");
+      expect(taskNameAfterEdit(dated, "Write 🍅 2 📅 2026-10-05")).toBe("Write 🍅 2");
+      // The count moving on beside it is not.
+      expect(taskNameAfterEdit(name, "Write 🍅 3 🔥 \u23F1 30m")).toBe(name);
+      // Nor is Remove all taking two folded counts from in front of it.
+      const folded = taskLineName("Write 🍅 2 🍅 3 ⏫\u23F1 30m");
+      expect(taskNameAfterEdit(folded, "Write ⏫\u23F1 30m")).toBe(folded);
+      // And a time that IS behind the count on the line still moves with it.
+      expect(
+        taskNameAfterEdit("Write 🍅 2 \u23F1 30m", "Write 🍅 3 \u23F1 30m ⏳ 2026-10-01")
+      ).toBe("Write 🍅 2 \u23F1 30m");
+    });
+
+    it("a time typed behind the count goes back to the character, bare stopwatch and all", () => {
+      expect(incrementPomodoroCount("- [ ] Write docs 🍅 3 \u23F1 1h ⏳ 2026-10-01")).toBe(
+        "- [ ] Write docs 🍅 4 \u23F1 1h ⏳ 2026-10-01"
+      );
+      expect(incrementPomodoroCount("- [ ] Write docs 🍅 3 \u23F1\uFE0F  45m")).toBe(
+        "- [ ] Write docs 🍅 4 \u23F1\uFE0F  45m"
+      );
+    });
+
+    it("with both off nothing is written", () => {
+      expect(addSessionToMarker(line, { count: false })).toBe(line);
+      expect(addSessionToMarker("- [ ] Write docs 🍅 3 ⏱️ 1h", { count: false })).toBe(
+        "- [ ] Write docs 🍅 3 ⏱️ 1h"
+      );
+    });
+
+    it("the count is written without touching it", () => {
+      expect(incrementPomodoroCount(line)).toBe("- [ ] Write docs ⏱️ 2h 🍅 1 ⏳ 2026-10-01");
+      expect(incrementPomodoroCount("- [ ] Write docs ⏱️ 2h #work 🍅 3 ⏳ 2026-10-01")).toBe(
+        "- [ ] Write docs ⏱️ 2h #work 🍅 4 ⏳ 2026-10-01"
+      );
+    });
+
+    it("Repair and the Removes leave it where it is", () => {
+      for (const text of [line, misplaced]) {
+        expect(repairPomodoroMarkerPlacement(text)).toBe(text);
+        expect(removeMisplacedPomodoroMarker(text)).toBe(text);
+        expect(removeAllPomodoroMarkersInContent(text).content).toBe(text);
+        expect(repairPomodoroMarkersInContent(text).content).toBe(text);
+        expect(removeMisplacedPomodoroMarkersInContent(text).content).toBe(text);
+      }
+    });
+
+    it("and with the time on they are the plugin's tools for it", () => {
+      expect(repairPomodoroMarkerPlacement(misplaced, true)).toBe(line);
+      expect(repairPomodoroMarkersInContent(misplaced, true).content).toBe(line);
+      expect(removeMisplacedPomodoroMarkersInContent(misplaced, true).content).toBe(
+        "- [ ] Write docs ⏳ 2026-10-01"
+      );
+      expect(removeAllPomodoroMarkersInContent(line, true)).toMatchObject({
+        content: "- [ ] Write docs ⏳ 2026-10-01",
+        markersChanged: 1,
+      });
+    });
+
+    it("Remove all still takes a time written beside a count, as it takes the count", () => {
+      expect(
+        removeAllPomodoroMarkersInContent("- [ ] Write docs 🍅 3 ⏱️ 2h ⏳ 2026-10-01").content
+      ).toBe("- [ ] Write docs ⏳ 2026-10-01");
+    });
+  });
+
+  it("is not a rename when the count goes on beside an estimate the user typed", () => {
+    // The time off, the count on: "Write docs ⏱️ 2h" gets its 🍅 behind it.
+    const name = "Write docs ⏱️ 2h 🍅 1";
+    expect(taskNameAfterEdit(name, "Write docs ⏱️ 2h 🍅 2 ⏳ 2026-10-01")).toBe(name);
+    // Before a tag, so not next to the count: it stays where it is.
+    const tagged = "Write ⏱️ 2h #docs 🍅 1";
+    expect(taskNameAfterEdit(tagged, "Write ⏱️ 2h #docs 🍅 2 ⏳ 2026-10-01")).toBe(tagged);
+    // And the session that turns the time on takes it up, next to the count.
+    expect(taskNameAfterEdit(name, "Write docs 🍅 2 ⏱️ 2h 25m ⏳ 2026-10-01")).toBe(name);
+  });
+
+  it("finds its own time behind a 🍅 the user glued to a word (review: minutes were lost)", () => {
+    // "🍅 3 ⏱️ 25m" reads as one marker, and that 🍅 is not the counter's.
+    let line = "- [ ] Buy🍅 3";
+    for (let i = 0; i < 3; i++) line = timeOnly(line, 25);
+    expect(line).toBe("- [ ] Buy🍅 3 ⏱️ 1h 15m");
+    expect(parsePomodoroMinutes(line)).toBe(75);
+    expect(parsePomodoroCount(line)).toBe(0);
+  });
+
+  it("a time glued onto a field is not the plugin's: it always writes a space", () => {
+    // The lookahead in MARKER_TIME. Without it "⏱️ 2h⏳ …" is a marker.
+    expect(parsePomodoroMinutes("- [ ] Write docs ⏱️ 2h⏳ 2026-10-01")).toBe(0);
+    expect(parsePomodoroMinutes("- [ ] Write docs 🍅 3 ⏱️ 2h⏳ 2026-10-01")).toBe(0);
+  });
+
+  it("is the same task with a time, alone or beside a count", () => {
+    const key = taskLineKey("Write docs ⏳ 2026-10-01");
+    expect(taskLineKey("Write docs ⏱️ 1h 15m ⏳ 2026-10-01")).toBe(key);
+    expect(taskLineKey("Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01")).toBe(key);
+  });
+
+  it.each([
+    ["a first time", "Write docs", "Write docs ⏱️ 25m ⏳ 2026-10-01"],
+    ["the time moved on", "Write docs ⏱️ 25m", "Write docs ⏱️ 50m ⏳ 2026-10-01"],
+    ["a count joined the time", "Write docs ⏱️ 25m", "Write docs 🍅 1 ⏱️ 50m ⏳ 2026-10-01"],
+    ["a time joined the count", "Write docs 🍅 3", "Write docs 🍅 3 ⏱️ 25m ⏳ 2026-10-01"],
+    ["the time was removed", "Write docs ⏱️ 25m", "Write docs ⏳ 2026-10-01"],
+  ])("a time alone is not a rename — %s", (_label, previous, text) => {
+    expect(taskNameAfterEdit(previous, text)).toBe(previous);
   });
 });

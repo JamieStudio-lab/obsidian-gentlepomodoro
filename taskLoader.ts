@@ -86,7 +86,41 @@ export function taskDoneDate(text: string): string | null {
 // A line can carry more than one `🍅 N` — the counter's and one the user typed
 // — so no reader takes the first `🍅 N` on the line; see isCounterMarker and
 // counterMarkers.
-const POMO_MARKER_REGEX = /🍅\s*(\d+)(?:\s*\(\d{4}-\d{2}-\d{2}\))?/gu;
+//
+// 0.7.4 (issue #9): the task's focus time, as its own emoji field — behind
+// the count, `🍅 3 ⏱️ 1h 15m` (the second group), or standing alone,
+// `⏱️ 1h 15m` (the third; the count and the time are two separate settings).
+// Only in the forms the plugin writes: `45m`, `2h`, `1h 15m`, then a space or
+// the end of the line. The rule above is why it is this strict: `⏱️ 1h15m`,
+// `⏱️ 90 min` or `⏱️ 120m` is something the user typed. The stopwatch is
+// read with or without its variation selector and written with it. Both are
+// the MARKER'S match, so whose marker it is, where it sits, Repair, Remove
+// and "a count is not a rename" hold for the time with no second copy of
+// those rules. A time standing alone has one rule more: see counterMarkers.
+const MARKER_TIME = "(\\d+h(?: [1-5]?\\dm)?|[1-5]?\\dm)(?=\\s|$)";
+const COUNT_MARKER = `🍅\\s*(\\d+)(?:\\s*\\(\\d{4}-\\d{2}-\\d{2}\\)|\\s+⏱\\uFE0F?\\s*${MARKER_TIME})?`;
+const LONE_TIME_MARKER = `⏱\\uFE0F?\\s*${MARKER_TIME}`;
+const POMO_MARKER_REGEX = new RegExp(`${COUNT_MARKER}|${LONE_TIME_MARKER}`, "gu");
+
+/**
+ * Is "Add the focus time" on? (0.7.4.) With it off — the default — a time
+ * standing alone, `⏱️ 2h` with no count in front of it, is the user's text
+ * to every reader here, exactly as it was before 0.7.4: an estimate typed at
+ * the end of a task is not moved, deleted, passed over as a marker or left
+ * out of the key a task is found by. Only with it on is it the plugin's
+ * marker. main.ts hands this the live setting once, at load; it is a source
+ * and not a parameter because the readers are called from six modules, three
+ * of them pure, and one caller that forgot to pass it would be a task matched
+ * or renamed by the wrong rule. A first build made comparisons always see a
+ * lone time, and a review showed what that cost someone who never turned the
+ * time on: a typed `🍅 2` in front of a typed `⏱️ 30m` became the counter's,
+ * and two tasks of one name, one with an estimate, became one task.
+ */
+let timeMarkerSource: () => boolean = () => false;
+export function setTimeMarkerSource(source: () => boolean): void {
+  timeMarkerSource = source;
+}
+const timeMarkerOn = (): boolean => timeMarkerSource() === true;
 // The field emoji: the counter writes its marker in front of the first of
 // these on a line. The Tasks plugin only recognizes its emoji fields at the
 // end of the line, so any text placed after them silently demotes every field
@@ -120,7 +154,12 @@ const MARKER_FIELD =
   "|🏁\\uFE0F?\\s*[a-zA-Z]+" +
   "|⛔\\uFE0F?\\s*[a-zA-Z0-9_-]+(?:\\s*,\\s*[a-zA-Z0-9_-]+)*" +
   "|🆔\\uFE0F?\\s*[a-zA-Z0-9_-]+)";
-const OTHER_MARKER = POMO_MARKER_REGEX.source.replace("(\\d+)", "\\d+");
+// What a marker may be passed over as: any marker of the plugin's while the
+// time is on, and only a count (with the time behind it, if any) while it is
+// off — a time standing alone is then text, and text behind a `🍅 N` makes
+// that 🍅 the user's.
+const OTHER_COUNT_MARKER = `(?:${COUNT_MARKER.replace("(\\d+)", "\\d+")})`;
+const OTHER_ANY_MARKER = `(?:${OTHER_COUNT_MARKER}|${LONE_TIME_MARKER})`;
 // Where a marker the plugin wrote can sit, as the text BEHIND it:
 // - MARKER_TAIL_REGEX: nothing but tags, Tasks fields and other markers, then
 //   a block reference (after a space, as Obsidian and Tasks require) or the
@@ -139,14 +178,16 @@ const OTHER_MARKER = POMO_MARKER_REGEX.source.replace("(\\d+)", "\\d+");
 //   into a count. One shape is lost: a `🍅 2` typed glued onto a field emoji
 //   (`🍅 2🔁`) is the user's, until the counter writes in front of that emoji
 //   — the space it adds makes theirs a count.
-const MARKER_TAIL_REGEX = new RegExp(
-  `^(?:\\s+${MARKER_TAG}|\\s*${MARKER_FIELD}|\\s+${OTHER_MARKER})*(?:\\s+\\^[A-Za-z0-9-]+)?\\s*$`,
-  "u"
-);
-const CANONICAL_TAIL_REGEX = new RegExp(
-  `^(?:\\s+${MARKER_TAG}|\\s+${OTHER_MARKER})*\\s+[${FIELD_EMOJI}]`,
-  "u"
-);
+const markerTail = (other: string) =>
+  new RegExp(
+    `^(?:\\s+${MARKER_TAG}|\\s*${MARKER_FIELD}|\\s+${other})*(?:\\s+\\^[A-Za-z0-9-]+)?\\s*$`,
+    "u"
+  );
+const canonicalTail = (other: string) =>
+  new RegExp(`^(?:\\s+${MARKER_TAG}|\\s+${other})*\\s+[${FIELD_EMOJI}]`, "u");
+// [time off, time on]
+const MARKER_TAIL_REGEXES = [markerTail(OTHER_COUNT_MARKER), markerTail(OTHER_ANY_MARKER)];
+const CANONICAL_TAIL_REGEXES = [canonicalTail(OTHER_COUNT_MARKER), canonicalTail(OTHER_ANY_MARKER)];
 
 // The Tasks plugin's own reading of a task's text — 8.3's deserializer, read
 // out of its bundle. Up to 21 passes over the END of the text; each pass tries
@@ -336,6 +377,9 @@ export function normalizeTaskTextForDisplay(text: string): string {
   let cleaned = text.replace(DISPLAY_CLEANUP_REGEX, "");
   cleaned = cleaned.replace(PRIORITY_REGEX, "");
   cleaned = cleaned.replace(VARIATION_SELECTOR_REGEX, "");
+  // The time field's stopwatch (0.7.4) gets its selector back: bare, U+23F1
+  // is drawn as a small text glyph, not the emoji the task line shows.
+  cleaned = cleaned.replace(/⏱/gu, "⏱\uFE0F");
   cleaned = cleaned.replace(/\s+/g, " ").trim();
 
   if (priorityMatch && priorityMatch.length > 0) {
@@ -384,15 +428,32 @@ function pomodoroMarkers(line: string): RegExpMatchArray[] {
  * own marker with words the user added after it (Edit Task puts them there)
  * counts as text — it stays, and the count starts again at 1 beside it.
  */
-function isCounterMarker(line: string, match: RegExpMatchArray): boolean {
+function isCounterMarker(line: string, match: RegExpMatchArray, loneTime: boolean): boolean {
   const index = match.index ?? 0;
   if (index > 0 && !/\s/u.test(line[index - 1])) return false;
   const tail = line.slice(index + match[0].length);
-  if (MARKER_TAIL_REGEX.test(tail)) return true;
+  const which = loneTime ? 1 : 0;
+  if (MARKER_TAIL_REGEXES[which].test(tail)) return true;
   // Read on the whole line: whether an emoji inside a tag is a field depends
   // on what follows it.
   const firstField = firstFieldEmoji(line, LEGACY_FIELD_EMOJI_REGEX);
-  return (firstField === -1 || firstField > index) && CANONICAL_TAIL_REGEX.test(tail);
+  return (firstField === -1 || firstField > index) && CANONICAL_TAIL_REGEXES[which].test(tail);
+}
+
+/**
+ * The time behind a `🍅 N` as a match of its own — a time standing alone.
+ * For a `🍅 N` that is the user's ("Buy🍅 3 ⏱️ 25m", the 🍅 glued to a word):
+ * the pattern reads the two as one marker, and when that marker is not the
+ * counter's, the time behind it may still be the plugin's. Not found, a
+ * time-only task lost every session's minutes but the last and grew a second
+ * stopwatch.
+ */
+function timeBehind(match: RegExpMatchArray): RegExpMatchArray | null {
+  if (match[1] === undefined || match[2] === undefined) return null;
+  const at = match[0].indexOf("⏱");
+  const lone = [match[0].slice(at), undefined, undefined, match[2]] as unknown as RegExpMatchArray;
+  lone.index = (match.index ?? 0) + at;
+  return lone;
 }
 
 /**
@@ -402,9 +463,30 @@ function isCounterMarker(line: string, match: RegExpMatchArray): boolean {
  * the misplaced ones and Remove all every one. Taking the first `🍅 N` made the counter count from
  * the user's number and rewrite their text ("Buy 🍅 2 kg" → "Buy kg 🍅 3"), and
  * readers that each picked their own marker disagreed on a line with two.
+ *
+ * `loneTime` (0.7.4): whether a time standing alone, `⏱️ 2h` with no count in
+ * front of it, is among them — whether "Add the focus time" is on
+ * (timeMarkerSource), unless the caller says. A time behind a count is the
+ * count's marker either way.
  */
-function counterMarkers(line: string): RegExpMatchArray[] {
-  return pomodoroMarkers(line).filter((match) => isCounterMarker(line, match));
+function counterMarkers(line: string, loneTime = timeMarkerOn()): RegExpMatchArray[] {
+  const out: RegExpMatchArray[] = [];
+  for (const match of pomodoroMarkers(line)) {
+    if (match[1] === undefined) {
+      if (loneTime && isCounterMarker(line, match, true)) out.push(match);
+      continue;
+    }
+    if (isCounterMarker(line, match, loneTime)) {
+      out.push(match);
+      continue;
+    }
+    // A count of its own without the time it was read with: "Write 🍅 3 ⏱️
+    // 1h15m" never gets here (that time is no marker), but a `🍅 2` in front
+    // of a typed time that has words behind it does not either.
+    const lone = loneTime ? timeBehind(match) : null;
+    if (lone && isCounterMarker(line, lone, true)) out.push(lone);
+  }
+  return out;
 }
 
 /**
@@ -469,8 +551,49 @@ function misplacedCounterMarkers(line: string, markers: RegExpMatchArray[]): Reg
  * ignored, N is returned.
  */
 export function parsePomodoroCount(line: string): number {
-  const [first] = counterMarkers(line);
-  return first ? parseInt(first[1], 10) : 0;
+  return markerCount(counterMarkers(line)) ?? 0;
+}
+
+/** The count of the first of `markers` that has one — null when none does. */
+function markerCount(markers: RegExpMatchArray[]): number | null {
+  const counted = markers.find((match) => match[1] !== undefined);
+  return counted ? parseInt(counted[1], 10) : null;
+}
+
+/** The minutes a marker's time says — 0 for a marker without one. */
+function markerMinutes(match: RegExpMatchArray | undefined): number {
+  const time = (match?.[2] ?? match?.[3])?.match(/^(?:(\d+)h)?(?: ?(\d+)m)?$/u);
+  if (!time) return 0;
+  return parseInt(time[1] ?? "0", 10) * 60 + parseInt(time[2] ?? "0", 10);
+}
+
+/** The minutes of the first of `markers` that has a time — 0 when none does. */
+function markersMinutes(markers: RegExpMatchArray[]): number {
+  return markerMinutes(markers.find((match) => (match[2] ?? match[3]) !== undefined));
+}
+
+/**
+ * The plugin's marker as written: `🍅 N` when there is a count, `⏱️ time`
+ * when there is any time, both with a space between — "" for neither.
+ */
+function markerText(count: number | null, minutes: number): string {
+  const parts: string[] = [];
+  if (count !== null) parts.push(`🍅 ${count}`);
+  if (minutes > 0) {
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    parts.push(`⏱️ ${hours === 0 ? `${rest}m` : rest === 0 ? `${hours}h` : `${hours}h ${rest}m`}`);
+  }
+  return parts.join(" ");
+}
+
+/**
+ * The focus time on a task line, in minutes (0.7.4): behind the count or
+ * standing alone, and 0 when the line holds none. `loneTime` false reads it
+ * as a write does while the time is off (counterMarkers).
+ */
+export function parsePomodoroMinutes(line: string, loneTime = timeMarkerOn()): number {
+  return markersMinutes(counterMarkers(line, loneTime));
 }
 
 /**
@@ -494,31 +617,71 @@ export function parsePomodoroCount(line: string): number {
  * A `🍅 N` the user typed is not the counter's marker (isCounterMarker) and
  * stays byte-for-byte as it is: "Buy 🍅 2 kg ⏳ …" becomes
  * "Buy 🍅 2 kg 🍅 1 ⏳ …", and later sessions count the second one.
+ *
+ * `addSeconds` (0.7.4, "Add the focus time") is the session's active time,
+ * given while that setting is on — see {@link addSessionToMarker}, which
+ * this is with the count on.
  */
-export function incrementPomodoroCount(line: string): string {
-  const markers = counterMarkers(line);
-  if (markers.length === 0) return placePomodoroMarker(line, 1);
-  const next = parseInt(markers[0][1], 10) + 1;
-  return placeAfterStripping(line, markers, next);
+export function incrementPomodoroCount(line: string, addSeconds?: number): string {
+  return addSessionToMarker(line, { count: true, seconds: addSeconds });
 }
 
 /**
- * Insert `🍅 count` at the canonical position in a line without the counter's
+ * A finished focus session written onto its task's line (0.7.4): one more on
+ * the count when `count` is on, and `seconds` — the session's active time,
+ * given when "Add the focus time" is on — added to the line's time, to the
+ * nearest minute. The two are separate settings, so either may be off.
+ *
+ * What a setting that is off does not write, it does not touch either: a
+ * count stays at its number with the count off, and a time stays as it is
+ * with the time off — it may be the user's own (`🍅 3 ⏱️ 2h`, an estimate
+ * typed behind the count; a first build dropped it at the next count). With
+ * the time off, a time standing alone is not even moved (counterMarkers).
+ * Nothing is written while there is nothing to say: no count, and a time
+ * under a minute.
+ */
+export function addSessionToMarker(
+  line: string,
+  session: { count: boolean; seconds?: number }
+): string {
+  const timed = session.seconds !== undefined;
+  if (!session.count && !timed) return line;
+  const markers = counterMarkers(line, timed);
+  const had = markerCount(markers);
+  const count = session.count ? (had ?? 0) + 1 : had;
+  if (!timed) {
+    // The time is off: what stands behind the count goes back as it was
+    // typed, to the character (a bare stopwatch gains no selector).
+    const kept = markers.find((match) => match[1] !== undefined && match[2] !== undefined);
+    const time = kept ? ` ${kept[0].slice(kept[0].indexOf("⏱"))}` : "";
+    const marker = `${markerText(count, 0)}${time}`;
+    if (markers.length === 0) return placePomodoroMarker(line, marker);
+    return placeAfterStripping(line, markers, marker);
+  }
+  const minutes = markersMinutes(markers) + Math.max(0, Math.round((session.seconds ?? 0) / 60));
+  const marker = markerText(count, minutes);
+  if (marker === "") return line;
+  if (markers.length === 0) return placePomodoroMarker(line, marker);
+  return placeAfterStripping(line, markers, marker);
+}
+
+/**
+ * Insert `marker` (markerText) at the canonical position in a line without the counter's
  * marker (a `🍅 N` the user typed may still be in it; it is text).
  */
-function placePomodoroMarker(stripped: string, count: number): string {
-  return placeMarkerText(stripped, `🍅 ${count}`, TASKS_METADATA_TOKEN_REGEX);
+function placePomodoroMarker(stripped: string, marker: string): string {
+  return placeMarkerText(stripped, marker, TASKS_METADATA_TOKEN_REGEX);
 }
 
 /**
- * Take the counter's markers out of `line` and write `🍅 count` back in its
+ * Take the counter's markers out of `line` and write `marker` back in its
  * place — judging a field emoji inside a tag by the line as it stands, markers
  * in (honouredFieldStarts).
  */
-function placeAfterStripping(line: string, markers: RegExpMatchArray[], count: number): string {
+function placeAfterStripping(line: string, markers: RegExpMatchArray[], marker: string): string {
   const { text, origins } = stripMarkers(line, markers);
   const fields = honouredFieldStarts(text, line, origins);
-  return placeMarkerText(text, `🍅 ${count}`, TASKS_METADATA_TOKEN_REGEX, fields);
+  return placeMarkerText(text, marker, TASKS_METADATA_TOKEN_REGEX, fields);
 }
 
 /**
@@ -549,15 +712,18 @@ function placeMarkerText(
 /**
  * Repair a task line whose counter marker is misplaced (see
  * {@link misplacedCounterMarkers}): re-insert it at the canonical position.
- * The count, as {@link parsePomodoroCount} reads it, is kept; a second counter
+ * The count, as {@link parsePomodoroCount} reads it, is kept, and its time
+ * with it (0.7.4); a second counter
  * marker on the line is folded in; anything else is left byte-for-byte
- * untouched.
+ * untouched. `loneTime`: whether "Add the focus time" is on — only then is a
+ * time standing alone the plugin's to move (counterMarkers). The same goes
+ * for the two Removes below; it is the setting unless the caller says.
  */
-export function repairPomodoroMarkerPlacement(line: string): string {
-  const markers = counterMarkers(line);
+export function repairPomodoroMarkerPlacement(line: string, loneTime = timeMarkerOn()): string {
+  const markers = counterMarkers(line, loneTime);
   if (misplacedCounterMarkers(line, markers).length === 0) return line;
-  const count = parseInt(markers[0][1], 10);
-  return placeAfterStripping(line, markers, count);
+  const marker = markerText(markerCount(markers), markersMinutes(markers));
+  return marker === "" ? line : placeAfterStripping(line, markers, marker);
 }
 
 /**
@@ -567,8 +733,8 @@ export function repairPomodoroMarkerPlacement(line: string): string {
  * placed or harmless markers and marker-less lines are left byte-for-byte
  * untouched.
  */
-export function removeMisplacedPomodoroMarker(line: string): string {
-  const misplaced = misplacedCounterMarkers(line, counterMarkers(line));
+export function removeMisplacedPomodoroMarker(line: string, loneTime = timeMarkerOn()): string {
+  const misplaced = misplacedCounterMarkers(line, counterMarkers(line, loneTime));
   return misplaced.length === 0 ? line : removePomodoroMarkers(line, misplaced);
 }
 
@@ -578,9 +744,13 @@ export function removeMisplacedPomodoroMarker(line: string): string {
  * (isCounterMarker); a `🍅 N` the user typed mid-description is left
  * byte-for-byte untouched, including one in front of the counter, which used
  * to hide the counter from here.
+ *
+ * This is also how a line is COMPARED (taskLineKey, countFreeTaskName, the
+ * rename rule), by the same reading as every write: `loneTime` is the
+ * setting unless the caller says.
  */
-export function removeAnyPomodoroMarker(line: string): string {
-  const markers = counterMarkers(line);
+export function removeAnyPomodoroMarker(line: string, loneTime = timeMarkerOn()): string {
+  const markers = counterMarkers(line, loneTime);
   return markers.length === 0 ? line : removePomodoroMarkers(line, markers);
 }
 
@@ -602,16 +772,22 @@ interface MarkerAction {
   markers: (line: string) => number;
 }
 
-const misplacedCount = (line: string) => misplacedCounterMarkers(line, counterMarkers(line)).length;
-const REPAIR: MarkerAction = { transform: repairPomodoroMarkerPlacement, markers: misplacedCount };
-const REMOVE_MISPLACED: MarkerAction = {
-  transform: removeMisplacedPomodoroMarker,
-  markers: misplacedCount,
-};
-const REMOVE_ALL: MarkerAction = {
-  transform: removeAnyPomodoroMarker,
-  markers: (line) => counterMarkers(line).length,
-};
+// Each takes `loneTime`: whether a time standing alone is the plugin's to act
+// on, which it is only while "Add the focus time" is on (counterMarkers).
+const misplacedCount = (line: string, loneTime: boolean) =>
+  misplacedCounterMarkers(line, counterMarkers(line, loneTime)).length;
+const repairAction = (loneTime: boolean): MarkerAction => ({
+  transform: (line) => repairPomodoroMarkerPlacement(line, loneTime),
+  markers: (line) => misplacedCount(line, loneTime),
+});
+const removeMisplacedAction = (loneTime: boolean): MarkerAction => ({
+  transform: (line) => removeMisplacedPomodoroMarker(line, loneTime),
+  markers: (line) => misplacedCount(line, loneTime),
+});
+const removeAllAction = (loneTime: boolean): MarkerAction => ({
+  transform: (line) => removeAnyPomodoroMarker(line, loneTime),
+  markers: (line) => counterMarkers(line, loneTime).length,
+});
 
 // Any task line, whatever its status — open, done, cancelled `[-]`, in
 // progress `[/]` or a custom one. The sweeps are the counter's uninstall and
@@ -656,20 +832,27 @@ function transformTaskLines(content: string, action: MarkerAction): PomodoroMark
 }
 
 /** Run {@link repairPomodoroMarkerPlacement} over every task line. */
-export function repairPomodoroMarkersInContent(content: string): PomodoroMarkerContentResult {
-  return transformTaskLines(content, REPAIR);
+export function repairPomodoroMarkersInContent(
+  content: string,
+  loneTime = timeMarkerOn()
+): PomodoroMarkerContentResult {
+  return transformTaskLines(content, repairAction(loneTime));
 }
 
 /** Run {@link removeMisplacedPomodoroMarker} over every task line. */
 export function removeMisplacedPomodoroMarkersInContent(
-  content: string
+  content: string,
+  loneTime = timeMarkerOn()
 ): PomodoroMarkerContentResult {
-  return transformTaskLines(content, REMOVE_MISPLACED);
+  return transformTaskLines(content, removeMisplacedAction(loneTime));
 }
 
 /** Run {@link removeAnyPomodoroMarker} over every task line. */
-export function removeAllPomodoroMarkersInContent(content: string): PomodoroMarkerContentResult {
-  return transformTaskLines(content, REMOVE_ALL);
+export function removeAllPomodoroMarkersInContent(
+  content: string,
+  loneTime = timeMarkerOn()
+): PomodoroMarkerContentResult {
+  return transformTaskLines(content, removeAllAction(loneTime));
 }
 
 export interface PomodoroMarkerVaultResult {
@@ -699,7 +882,8 @@ export interface PomodoroMarkerVaultResult {
 async function processPomodoroMarkersInVault(
   app: App,
   action: MarkerAction,
-  write: boolean
+  write: boolean,
+  loneTime: boolean
 ): Promise<PomodoroMarkerVaultResult> {
   const files = app.vault.getFiles().filter((f) => f.extension === "md");
 
@@ -710,7 +894,7 @@ async function processPomodoroMarkersInVault(
 
   for (const file of files) {
     const content = await app.vault.cachedRead(file);
-    if (!content.includes("🍅")) continue;
+    if (!content.includes("🍅") && !(loneTime && content.includes("⏱"))) continue;
     const probe = transformTaskLines(content, action);
     if (probe.linesChanged === 0) continue;
 
@@ -726,31 +910,47 @@ async function processPomodoroMarkersInVault(
   return { filesScanned: files.length, filesAffected, linesAffected, markersAffected, affected };
 }
 
+// `loneTime` in each: whether "Add the focus time" is on, as main.ts passes
+// it — only then does a sweep reach a time standing alone.
+
 /** Dry run: count misplaced 🍅 markers without changing any file. */
-export function scanMisplacedPomodoroMarkersInVault(app: App): Promise<PomodoroMarkerVaultResult> {
-  return processPomodoroMarkersInVault(app, REPAIR, false);
+export function scanMisplacedPomodoroMarkersInVault(
+  app: App,
+  loneTime = timeMarkerOn()
+): Promise<PomodoroMarkerVaultResult> {
+  return processPomodoroMarkersInVault(app, repairAction(loneTime), false, loneTime);
 }
 
 /** Relocate misplaced 🍅 markers in front of the Tasks fields (counts kept). */
-export function repairPomodoroMarkersInVault(app: App): Promise<PomodoroMarkerVaultResult> {
-  return processPomodoroMarkersInVault(app, REPAIR, true);
+export function repairPomodoroMarkersInVault(
+  app: App,
+  loneTime = timeMarkerOn()
+): Promise<PomodoroMarkerVaultResult> {
+  return processPomodoroMarkersInVault(app, repairAction(loneTime), true, loneTime);
 }
 
 /** Delete misplaced 🍅 markers, restoring affected lines to their pre-bug form. */
 export function removeMisplacedPomodoroMarkersInVault(
-  app: App
+  app: App,
+  loneTime = timeMarkerOn()
 ): Promise<PomodoroMarkerVaultResult> {
-  return processPomodoroMarkersInVault(app, REMOVE_MISPLACED, true);
+  return processPomodoroMarkersInVault(app, removeMisplacedAction(loneTime), true, loneTime);
 }
 
 /** Dry run: count every plugin-written 🍅 marker without changing any file. */
-export function scanAllPomodoroMarkersInVault(app: App): Promise<PomodoroMarkerVaultResult> {
-  return processPomodoroMarkersInVault(app, REMOVE_ALL, false);
+export function scanAllPomodoroMarkersInVault(
+  app: App,
+  loneTime = timeMarkerOn()
+): Promise<PomodoroMarkerVaultResult> {
+  return processPomodoroMarkersInVault(app, removeAllAction(loneTime), false, loneTime);
 }
 
 /** Delete every plugin-written 🍅 marker, correctly placed or misplaced. */
-export function removeAllPomodoroMarkersInVault(app: App): Promise<PomodoroMarkerVaultResult> {
-  return processPomodoroMarkersInVault(app, REMOVE_ALL, true);
+export function removeAllPomodoroMarkersInVault(
+  app: App,
+  loneTime = timeMarkerOn()
+): Promise<PomodoroMarkerVaultResult> {
+  return processPomodoroMarkersInVault(app, removeAllAction(loneTime), true, loneTime);
 }
 
 /**
@@ -1294,21 +1494,58 @@ export function taskNameAfterEdit(previous: string, text: string): string {
   if (name === previous) return name;
   if (sameName(name, previous)) return previous;
   const uncounted = removeAnyPomodoroMarker(text);
-  const counts = pomodoroMarkers(previous).map((match) => `🍅 ${parseInt(match[1], 10)}`);
+  // With its time (0.7.4): the time moves with every session, and is no
+  // rename. One standing alone is a marker here too.
+  // (Only while the time is on; off, a time standing alone is text, and
+  // changing it is a rename.)
+  const found = pomodoroMarkers(previous).filter(
+    (match) => match[1] !== undefined || timeMarkerOn()
+  );
+  const countOf = (match: RegExpMatchArray) =>
+    match[1] === undefined ? null : parseInt(match[1], 10);
+  // A time behind a count in the NAME is the count's only if it can be: the
+  // time is on, or the line itself has one directly behind its count. With
+  // the time off a name can put a typed estimate next to the count that the
+  // line keeps apart ("Write 🍅 2 🔥 ⏱ 30m": the name has lost the 🔥). Read
+  // as the count's time there, deleting the estimate by hand was no rename
+  // and the log kept the old name (review round 2, against main).
+  const timed =
+    timeMarkerOn() || counterMarkers(text, false).some((match) => match[2] !== undefined);
+  const counts = found.map((match) => markerText(countOf(match), timed ? markerMinutes(match) : 0));
   if (uncounted === text && counts.length === 0) return name;
 
   // Each of previous's `🍅 N`, and all of them together — the counter folds a
   // line's counter markers into one, so two of them can become one count —
   // each where this version writes the count and where 0.5.1–0.6.8 wrote it
   // (they put it after an ⌛ 📆 or 🗓, which the name keeps).
-  const runs = counts.length > 1 ? [...counts, counts.join(" ")] : counts;
-  const before = [
-    uncounted,
+  // And each timed one as a bare count too: a name has lost its priority
+  // emoji, so a `⏱️ 10m` the user typed behind one ("Write 🍅 1 🔥 ⏱️ 10m
+  // draft") stands next to the count in the name and reads as its time.
+  const bare = found
+    .filter((match) => match[1] !== undefined && match[2] !== undefined)
+    .map((match) => markerText(countOf(match), 0));
+  // Every run of neighbours among them, not only each and all: a time the
+  // user typed, the count behind it and a `🍅 5` in the text are three, and
+  // the line's markers were the first two.
+  const joined: string[] = [];
+  for (let from = 0; from < counts.length; from++) {
+    for (let to = from + 1; to <= counts.length; to++) {
+      joined.push(counts.slice(from, to).join(" "));
+    }
+  }
+  const runs = [...new Set([...joined, ...bare])].filter((run) => run.trim() !== "");
+  // On the line with every marker out, and on the line with only the counts
+  // out: a time standing alone need not be next to the count ("Write ⏱️ 2h
+  // #docs 🍅 1 ⏳ …", an estimate typed before a tag), and then it has to stay
+  // where it is for the count to be put back beside it.
+  const bases = [...new Set([uncounted, removeAnyPomodoroMarker(text, false)])];
+  const before = bases.flatMap((base) => [
+    base,
     ...runs.flatMap((run) => [
-      placeMarkerText(uncounted, run, TASKS_METADATA_TOKEN_REGEX),
-      placeMarkerText(uncounted, run, LEGACY_FIELD_EMOJI_REGEX),
+      placeMarkerText(base, run, TASKS_METADATA_TOKEN_REGEX),
+      placeMarkerText(base, run, LEGACY_FIELD_EMOJI_REGEX),
     ]),
-  ];
+  ]);
   return before.some((line) => sameName(taskLineName(line), previous)) ? previous : name;
 }
 
