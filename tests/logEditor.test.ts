@@ -1515,6 +1515,30 @@ describe("the end the session dialog shows (formEndText, 0.7.3)", () => {
   });
 });
 
+describe("formEndText: review round 1 (0.7.3)", () => {
+  const clock = (h: number, m: number, d = 2) => moment(at(2026, 10, d, h, m)).format("LT");
+
+  it("counts the days from the moved start, not the line's old one", () => {
+    const text =
+      "- 🍅 Focus [Task:: No Task] [Start:: 2026-10-02 09:00:00] [End:: 2026-10-02 09:25:00] [Scheduled:: 1500] [Pauses:: []] [Total:: 1500] [Status:: finished] [Type:: focus]";
+    const line = loggedLines(text)[0];
+    const opened = formFromLine(line, toMoment) as SessionForm;
+    expect(
+      formEndText({ ...opened, date: "2026-10-03" }, toMoment, { line, initial: opened })
+    ).toBe(`Ends ${clock(9, 25, 3)}`);
+  });
+
+  it("says how many days when a session crosses two midnights", () => {
+    const text =
+      "- 🍅 Focus [Task:: No Task] [Start:: 2026-10-02 23:30:00] [End:: 2026-10-04 00:30:00] [Scheduled:: 1500] [Pauses:: []] [Total:: 90000] [Status:: finished] [Type:: focus]";
+    const line = loggedLines(text)[0];
+    const opened = formFromLine(line, toMoment) as SessionForm;
+    expect(formEndText(opened, toMoment, { line, initial: opened })).toBe(
+      `Ends ${clock(0, 30, 4)} (+2 days)`
+    );
+  });
+});
+
 describe("the session dialog's task rows (0.7.3)", () => {
   /** A task line as loadTasks hands it over. */
   const item = (path: string, text: string, set: Partial<TaskItem> = {}): TaskItem => {

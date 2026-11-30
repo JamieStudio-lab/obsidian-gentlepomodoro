@@ -771,7 +771,9 @@ describe("done tasks, for the session dialog only (0.7.3, doneBetween)", () => {
 
   it("reads the done date at the end of the line, where Tasks writes it", () => {
     expect(taskDoneDate("Ship it ⏳ 2026-09-01 ✅ 2026-09-03")).toBe("2026-09-03");
-    expect(taskDoneDate("Ship it ✅️ 2026-09-03")).toBe("2026-09-03");
+    // Review round 1: a ✅️ (U+FE0F) is no done date. The name cleanup reads a
+    // plain ✅ only, so the line would be listed with its date in its name.
+    expect(taskDoneDate("Ship it ✅️ 2026-09-03")).toBeNull();
     expect(taskDoneDate("Check ✅ 2026-01-01 claims ✅ 2026-09-03")).toBe("2026-09-03");
     expect(taskDoneDate("Ship it ⏳ 2026-09-01")).toBeNull();
     expect(taskDoneDate("Ship it ✅")).toBeNull();
@@ -871,5 +873,30 @@ describe("findLoggedTask: the line a logged session names, as it stands now (0.7
     expect(await find("Dropped")).toBeNull();
     expect(await find("Twice", undefined, "p/gone.md")).toBeNull();
     expect(await find("Twice", undefined, "p")).toBeNull();
+  });
+});
+
+describe("review round 1 (0.7.3): CRLF notes and a ✅️ done date", () => {
+  const RANGE = { from: "2026-09-01", to: "2026-10-01" };
+
+  it("reads every line of a CRLF note, open and done", async () => {
+    const app = fakeApp({
+      "p/a.md": [
+        "- [x] Done crlf ✅ 2026-09-10",
+        "- [ ] Open crlf ⏳ 2026-09-05",
+        "- [ ] Last",
+      ].join("\r\n"),
+    });
+    const tasks = await loadTasks(app, { scope: folder("p"), doneBetween: RANGE });
+    expect(tasks.map((t) => t.cleanText).sort()).toEqual(["Done crlf", "Open crlf"]);
+    // The timer panel's picker too: the open line is no longer hidden.
+    const open = await loadTasks(app, { scope: folder("p") });
+    expect(open.map((t) => t.cleanText)).toEqual(["Open crlf"]);
+  });
+
+  it("does not list a done line whose ✅ carries U+FE0F (its name would keep the date)", async () => {
+    const app = fakeApp({ "p/a.md": "- [x] Write intro #t/x ✅️ 2026-09-10\n" });
+    const tasks = await loadTasks(app, { scope: folder("p"), doneBetween: RANGE });
+    expect(tasks).toEqual([]);
   });
 });

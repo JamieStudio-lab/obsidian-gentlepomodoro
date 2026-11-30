@@ -149,3 +149,41 @@ describe("reflow", () => {
     expect(a.classes.size).toBe(0);
   });
 });
+
+describe("review round 1 (0.7.3)", () => {
+  it("moves nothing under reduced motion, in every public move, and still runs what it waits for", async () => {
+    const { motion, moves } = page(true);
+    const a = asEl(el("a"));
+    const b = asEl(el("b"));
+    const ran: string[] = [];
+    await motion.rowsIn([a]);
+    await motion.switchDay(a, [b], 1, () => ran.push("switchDay"));
+    await motion.popoverIn(a);
+    await motion.popoverOut(a, () => ran.push("popoverOut"));
+    await motion.gridSlide(a, 1);
+    await motion.viewSwap(a);
+    await motion.unfold("u", a);
+    await motion.fold("f", [a], () => ran.push("fold"));
+    await motion.reflow("r", [a], [b], () => ran.push("reflow"));
+    await motion.dip("d", a, () => ran.push("dip"));
+    await motion.shake("s", a);
+    await motion.added(a);
+    expect(moves).toEqual([]);
+    expect(ran).toEqual(["switchDay", "popoverOut", "fold", "reflow", "dip"]);
+  });
+
+  it("stopAll cancels every running move, and their ends do not run", async () => {
+    const { motion, moves } = page();
+    const ran: string[] = [];
+    const a = asEl(el("a"));
+    const b = asEl(el("b"));
+    const one = motion.fold("one", [a], () => ran.push("one"));
+    const two = motion.fold("two", [b], () => ran.push("two"));
+    expect(moves).toHaveLength(2);
+    motion.stopAll();
+    await Promise.all([one, two]);
+    await flush();
+    expect(moves.every((m) => m.cancelled)).toBe(true);
+    expect(ran).toEqual([]);
+  });
+});

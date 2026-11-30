@@ -487,6 +487,13 @@ export interface StubEl {
   ) => void;
   /** Node.contains: this element or one inside it. */
   contains: (node: unknown) => boolean;
+  /** Element.classList over `classes`, for code that reads it (slotMotion.ts). */
+  classList: {
+    contains: (c: string) => boolean;
+    toggle: (c: string, on: boolean) => void;
+    add: (c: string) => void;
+    remove: (c: string) => void;
+  };
   /** The icon setIcon put on it. */
   icon?: string;
   empty: () => void;
@@ -589,6 +596,12 @@ export function stubEl(cls = "", tag = "div"): StubEl {
         if (n === el) return true;
       }
       return false;
+    },
+    classList: {
+      contains: (c: string) => el.classes.includes(c),
+      toggle: (c: string, on: boolean) => el.toggleClass(c, on),
+      add: (c: string) => el.toggleClass(c, true),
+      remove: (c: string) => el.toggleClass(c, false),
     },
     addClass: (c: string) => el.classes.push(c),
     toggleClass: (c: string, on: boolean) => {

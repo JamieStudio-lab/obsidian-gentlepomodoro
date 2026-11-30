@@ -35,7 +35,7 @@ import {
   isSaveShortcut,
   saveShortcutText,
 } from "./focusNoteCard";
-import { findLoggedLine, type LoggedLine } from "./logEditor";
+import { FORM_NOTE_LONG_MESSAGE, findLoggedLine, type LoggedLine } from "./logEditor";
 import { NOTE_FACES, type FocusNote, type NoteFace } from "./logLine";
 import { ReviewMotion, type ReviewMotionHost } from "./reviewMotion";
 import {
@@ -217,11 +217,17 @@ export class ReviewSessions extends Component {
   private editor: EditorState | null = null;
   private status = "";
   private dayGen = 0;
+  /** The day the newest render is reading and has not drawn yet; null when none is. */
+  private readingDate: string | null = null;
+  /** The generation of the last render that drew. */
+  private drawnGen = 0;
   private markGen = 0;
   private settleTimer: number | null = null;
   /** The days a burst of vault events named, read once it settles. */
   private readonly touched = new Set<string>();
   private readonly marks = new Map<string, DayMark>();
+  /** Bumped when a day's mark is forgotten: a read begun before is not cached. */
+  private readonly markVersions = new Map<string, number>();
   private emptyEls: HTMLElement[] = [];
   /** An empty-day line folding away while the rows come back ("With notes" off). */
   private ghostEls: HTMLElement[] = [];
@@ -417,6 +423,10 @@ export class ReviewSessions extends Component {
       if (ed === null || evt.target !== ed.textarea) return;
       ed.text = ed.textarea.value;
       if (ed.message === NOT_SAVED_TEXT) ed.message = "";
+      // The refusal of a long note goes once the words fit again.
+      if (ed.message === FORM_NOTE_LONG_MESSAGE && !noteFromInput(ed.face, ed.text).cut) {
+        ed.message = "";
+      }
       this.paintEditor();
     });
     const keyEl = this.options.keyEl;
@@ -428,6 +438,16 @@ export class ReviewSessions extends Component {
       if (!this.popoverOpen) return;
       const target = evt.target as Node | null;
       if (this.popoverEl.contains(target) || this.dateBtn.contains(target)) return;
+      this.closePopover(false);
+    });
+    // Tab out of the calendar closes it too: it hangs over the rows, and a
+    // focus moving on to the controls under it would be out of sight. Only a
+    // focus that lands somewhere: a cell redrawn under the focus (a month
+    // step, a view swap) leaves with no relatedTarget, and the calendar stays.
+    this.registerDomEvent(this.rootEl, "focusout", (evt: FocusEvent) => {
+      if (!this.popoverOpen) return;
+      const next = evt.relatedTarget as Node | null;
+      if (next === null || this.popoverEl.contains(next) || this.dateBtn.contains(next)) return;
       this.closePopover(false);
     });
     const stop = this.host.watch((dates) => this.logTouched(dates));
@@ -600,6 +620,7 @@ export class ReviewSessions extends Component {
     // Closed: a write begun before (a save's fold, a delete) reads nothing more.
     if (this.unloaded) return;
     const gen = ++this.dayGen;
+    this.readingDate = date;
     let content: string | null = null;
     let failed = false;
     try {
@@ -624,6 +645,11 @@ export class ReviewSessions extends Component {
           });
     const sameDay = date === this.date;
     const draw = () => {
+      // A newer render already drew (a change read during this one's
+      // slide-out): this older read must not paint over it.
+      if (gen < this.drawnGen) return;
+      this.drawnGen = gen;
+      if (gen === this.dayGen) this.readingDate = null;
       this.date = date;
       this.day = day;
       this.readFailed = failed;
@@ -693,6 +719,8 @@ export class ReviewSessions extends Component {
   private paintList(keepEditor: boolean): void {
     const ed = keepEditor ? this.editor : null;
     if (!keepEditor && this.editor !== null) this.closeEditor(false, false);
+    // The editor's row keeps its record: its ⋯, ⓘ and Fix still answer.
+    const oldKept = ed === null ? undefined : this.rows.find((r) => r.el === ed.rowEl);
     for (const record of this.rows) {
       if (record.el !== ed?.rowEl) record.el.remove();
     }
@@ -737,9 +765,9 @@ export class ReviewSessions extends Component {
         row: kept ?? ed.row,
         el: ed.rowEl,
         noteEl: ed.rowEl,
-        noteBtn: null,
-        moreBtn: null,
-        actions: new Map(),
+        noteBtn: oldKept?.noteBtn ?? null,
+        moreBtn: oldKept?.moreBtn ?? null,
+        actions: oldKept?.actions ?? new Map<HTMLElement, (evt: MouseEvent) => void>(),
       };
       const before = built.filter((r) =>
         kept !== null ? r.row.line.index < keptIndex : r.row.line.index <= keptIndex
@@ -894,31 +922,64 @@ export class ReviewSessions extends Component {
   }
 
   private async editTimes(date: string, row: ReviewRow): Promise<void> {
-    if (this.editor !== null && this.editorDirty(this.editor)) {
-      this.nudgeEditor(this.editor);
-      return;
-    }
+    if (!this.settleEditorForWrite()) return;
+    const at = this.currentRow(row)?.row.line.index ?? row.line.index;
     const changed = await this.host.editLine(date, row.line);
     if (this.unloaded) return;
     if (changed) this.setStatus(SESSION_UPDATED_STATUS);
     await this.reload(date);
-    this.focusNear(row.line.index);
+    this.focusNear(at);
+  }
+
+  /**
+   * Before a write from a row's menu: unsaved words stay, say so and refuse
+   * it; an editor as written closes, so it is not kept on a line the write
+   * changes or takes away.
+   */
+  private settleEditorForWrite(): boolean {
+    const ed = this.editor;
+    if (ed === null) return true;
+    if (this.editorDirty(ed)) {
+      this.nudgeEditor(ed);
+      return false;
+    }
+    this.closeEditor(false, false);
+    return true;
   }
 
   private async deleteRow(date: string, row: ReviewRow, rowEl: HTMLElement): Promise<void> {
-    if (this.editor !== null && this.editorDirty(this.editor)) {
-      this.nudgeEditor(this.editor);
-      return;
-    }
+    if (!this.settleEditorForWrite()) return;
+    // The editor just closed redrew this row: its new element is the one to fold.
+    // `row` may be as the editor's row was read when its ⋯ was built: the
+    // line is found by its text, as the host finds it, not by that index.
+    const now = this.currentRow(row);
+    const target = now?.el ?? rowEl;
+    const at = now?.row.line.index ?? row.line.index;
     const gone = await this.host.deleteLine(date, row.line);
     if (this.unloaded) return;
     if (gone) {
       this.setStatus(SESSION_DELETED_STATUS);
       this.forgetMark(date);
-      await this.motion.fold("deleted", [rowEl], () => undefined);
+      // Folded, the row stays hidden until the day is read again (a fold has
+      // no fill: without this it would stand at full height meanwhile).
+      const hide = () => target.toggleClass("gp-hidden", true);
+      await this.motion.fold("deleted", [target], hide);
+      hide();
     }
     await this.reload(date);
-    this.focusNear(row.line.index);
+    this.focusNear(at);
+  }
+
+  /**
+   * The row on screen for a line as it was read, found by its text (the
+   * editing row keeps its ⋯ across re-reads, so its line index can be old).
+   */
+  private currentRow(row: ReviewRow): RowRecord | undefined {
+    const line = findLoggedLine(
+      this.rows.map((r) => r.row.line),
+      row.line
+    );
+    return line === null ? undefined : this.rows.find((r) => r.row.line === line);
   }
 
   /**
@@ -1063,7 +1124,12 @@ export class ReviewSessions extends Component {
     this.editor = null;
     ed.rowEl.toggleClass("is-editing", false);
     this.syncScope();
+    let drawn = false;
     const redraw = () => {
+      if (drawn) return;
+      drawn = true;
+      // Overtaken: an editor opened since on this same row keeps it.
+      if (this.editor?.rowEl === ed.rowEl) return;
       const at = this.rows.findIndex((r) => r.el === ed.rowEl);
       if (at === -1 || ed.stale) {
         ed.rowEl.remove();
@@ -1074,10 +1140,22 @@ export class ReviewSessions extends Component {
       ed.rowEl.before(fresh.el);
       ed.rowEl.remove();
       this.rows[at] = fresh;
-      if (focus) (fresh.noteBtn ?? fresh.moreBtn)?.focus();
+      // An editor or the calendar opened since has the focus: it keeps it.
+      if (focus && this.focusIsFree()) (fresh.noteBtn ?? fresh.moreBtn)?.focus();
     };
-    if (animate) void this.motion.fold("editor", [ed.el], redraw);
+    // The row is drawn again whether the fold ends or is overtaken (another
+    // editor's unfold takes the channel): a fold has no fill, so an overtaken
+    // one would leave a dead editor standing at full height.
+    if (animate) void this.motion.fold("editor", [ed.el], redraw).then(redraw);
     else redraw();
+  }
+
+  /**
+   * Whether a close may hand the focus back to its row: not when an editor or
+   * the calendar opened while it folded, as that one has the focus now.
+   */
+  private focusIsFree(): boolean {
+    return this.editor === null && !this.popoverOpen;
   }
 
   private async saveEditor(): Promise<void> {
@@ -1088,6 +1166,14 @@ export class ReviewSessions extends Component {
     this.paintEditor();
     const date = this.date;
     const note = noteFromInput(ed.face, ed.text);
+    // Words past the limit are refused with a message, as Fix refuses them:
+    // never shortened without a word.
+    if (note.cut) {
+      ed.saving = false;
+      ed.message = FORM_NOTE_LONG_MESSAGE;
+      this.paintEditor();
+      return;
+    }
     const result = await this.host.saveNote(date, ed.line, { face: note.face, text: note.text });
     if (this.unloaded || this.editor !== ed) return;
     ed.saving = false;
@@ -1111,7 +1197,8 @@ export class ReviewSessions extends Component {
     await this.reload(date);
     const back = this.rows.find((r) => r.row.line.index === ed.line.index);
     if (back !== undefined) {
-      (back.noteBtn ?? back.moreBtn)?.focus();
+      // An editor or the calendar opened during the fold keeps the focus.
+      if (this.focusIsFree()) (back.noteBtn ?? back.moreBtn)?.focus();
       void this.motion.unfold("saved-note", back.noteEl);
     }
   }
@@ -1197,11 +1284,15 @@ export class ReviewSessions extends Component {
     if (this.settleTimer !== null) this.host.clearTimer(this.settleTimer);
     this.settleTimer = this.host.setTimer(() => {
       this.settleTimer = null;
-      const shownTouched = this.touched.has(this.date);
+      // A day switch still reading is the user's newer request: a re-read of
+      // the day being left must not overtake it. Its own day is read again
+      // only when that day was touched.
+      const target = this.readingDate ?? this.date;
+      const targetTouched = this.touched.has(target);
       this.touched.clear();
       this.days = this.host.days();
-      this.paintBar();
-      if (shownTouched) void this.render(this.date, 0, { keepEditor: true });
+      if (this.readingDate === null) this.paintBar();
+      if (targetTouched) void this.render(target, 0, { keepEditor: true });
       if (this.popoverOpen && this.popoverView === "days") this.paintMarks();
       if (this.popoverOpen && this.popoverView === "months") this.paintMonthTotals();
     }, REVIEW_SETTLE_MS);
@@ -1209,6 +1300,7 @@ export class ReviewSessions extends Component {
 
   private forgetMark(date: string): void {
     this.marks.delete(date);
+    this.markVersions.set(date, (this.markVersions.get(date) ?? 0) + 1);
   }
 
   /* ===== The calendar ===== */
@@ -1364,13 +1456,16 @@ export class ReviewSessions extends Component {
     void (async () => {
       for (const date of dates) {
         let content: string | null = null;
+        const version = this.markVersions.get(date) ?? 0;
         try {
           content = await this.host.readCached(date);
         } catch {
           content = null;
         }
         if (gen !== this.markGen) return;
-        if (content !== null) {
+        // The file changed while it was read: what came back may be the old
+        // text, so it is not kept (the settle's repaint reads it again).
+        if (content !== null && (this.markVersions.get(date) ?? 0) === version) {
           this.marks.set(
             date,
             dayMark({

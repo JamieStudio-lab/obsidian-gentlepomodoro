@@ -5086,8 +5086,9 @@ body:not(.is-mobile) .modal.gp-confirm-modal > .modal-close-button {
    gp-hidden, so `.gp-review .gp-hidden` (0,2,0) always hides it. A button
    that cannot act is [aria-disabled="true"], never :disabled.
 
-   Nothing here transitions or animates but the added row's tint and the
-   row's quiet controls fading in (both off under reduced motion): the moves
+   Nothing here transitions or animates but the added row's tint, the
+   row's quiet controls fading in and the calendar ring's arc easing to its
+   value (all three off under reduced motion): the moves
    are reviewMotion.ts's (the Web Animations API, no fill), which checks
    reduced motion itself. The editor is the focus note card's own look
    (.gp-note, its faces, box and buttons), framed for a row.
@@ -5107,6 +5108,19 @@ body:not(.is-mobile) .modal.gp-review-modal {
 
 .gp-review .gp-hidden {
   display: none;
+}
+
+/* Focus moved by the keyboard scrolls clear of the sticky top block and
+   footer (below): without this, Tab could land on a row's control under
+   either, inside the scrollport and so not scrolled to, but out of sight.
+   On whichever box scrolls: the .modal on the desktop, its .modal-content on
+   a phone. The heights are the blocks' own (the bar and the summary over
+   the top block's padding; the footer's button between its paddings), a
+   little over, as a wrapped summary or footer runs taller. */
+.modal.gp-review-modal,
+.modal.gp-review-modal > .modal-content {
+  scroll-padding-top: calc(2 * var(--gp-control-h) + var(--gp-space-7));
+  scroll-padding-bottom: calc(var(--gp-control-h) + var(--gp-space-5) + var(--gp-space-7));
 }
 
 /* While a part moves, its content is clipped to its height (the frame's
@@ -6508,6 +6522,18 @@ body.is-mobile .gp-review .gp-review-summary-row button.gp-review-chip,
 body.is-tablet .gp-review .gp-review-summary-row button.gp-review-chip,
 body.is-mobile .gp-review .gp-review-note button.gp-review-add-note,
 body.is-tablet .gp-review .gp-review-note button.gp-review-add-note {
+  min-height: 36px;
+}
+
+/* The warning's Fix, the calendar's Today and its year pills: text buttons a
+   line high on the desktop, held to the same 36px floor on touch (the year
+   pills are the month view's only one-step way to another year). */
+body.is-mobile .gp-review .gp-review-warning button.gp-review-fix,
+body.is-tablet .gp-review .gp-review-warning button.gp-review-fix,
+body.is-mobile .gp-review .gp-review-cal-footer button.gp-review-cal-today,
+body.is-tablet .gp-review .gp-review-cal-footer button.gp-review-cal-today,
+body.is-mobile .gp-review .gp-review-cal-years button.gp-review-cal-year,
+body.is-tablet .gp-review .gp-review-cal-years button.gp-review-cal-year {
   min-height: 36px;
 }
 

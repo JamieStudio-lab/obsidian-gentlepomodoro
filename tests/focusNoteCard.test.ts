@@ -304,6 +304,52 @@ describe("focusText — the pencil reopened the card (0.7.3)", () => {
   });
 });
 
+describe("focusText in the panel's note slot: review round 1 (0.7.3)", () => {
+  /** A slot whose moves are instant: show and hide land at once. */
+  const instantSlot = () =>
+    ({ add: () => undefined, instant: () => true, settle: () => undefined }) as never;
+  function slotted(store: FocusNoteStore) {
+    const parent = stubEl("gp-controls");
+    const card = new FocusNoteCard(parent as unknown as HTMLElement, store, {
+      surface: "panel",
+      app: quietApp() as never,
+      moment,
+      enabled: () => enabled,
+      slot: instantSlot(),
+    });
+    card.load();
+    return { card, textarea: one(parent.children[0], "gp-note-text") };
+  }
+  /** The card open in the store, its part still hidden in the slot. */
+  function hiddenButWanted() {
+    const store = new FocusNoteStore(host().h);
+    const p = slotted(store);
+    store.ended(target());
+    enabled = false;
+    store.openCard();
+    p.card.sync();
+    enabled = true;
+    return { store, ...p };
+  }
+
+  it("focuses the box once the card has started to show", async () => {
+    const { card, textarea } = hiddenButWanted();
+    card.focusText();
+    expect(stubFocus.el).toBeNull();
+    await Promise.resolve();
+    expect(stubFocus.el).toBe(textarea);
+  });
+
+  it("takes no focus when the card is hidden again first", async () => {
+    const { card } = hiddenButWanted();
+    card.focusText();
+    // Its part in the slot hides again before the microtask runs.
+    (card as unknown as { slotPart: { hide(): void } }).slotPart.hide();
+    await Promise.resolve();
+    expect(stubFocus.el).toBeNull();
+  });
+});
+
 describe("when the panel shows the card", () => {
   it("shows it from a counted focus end until the next focus starts, while the setting is on", () => {
     const store = new FocusNoteStore(host().h);

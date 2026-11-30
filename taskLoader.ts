@@ -64,7 +64,9 @@ export const TASK_LINE_REGEX = /^\s*(?:[-*+]|\d+[.)])\s*\[( |x)\]\s+(.*)$/i;
 const SCHEDULED_REGEX = /⏳\s*(\d{4}-\d{2}-\d{2})/;
 const DUE_REGEX = /📅\s*(\d{4}-\d{2}-\d{2})/;
 const TASK_ID_REGEX = /🆔\s*([A-Za-z0-9_-]+)/;
-const DONE_DATE_REGEX = /✅\uFE0F?\s*(\d{4}-\d{2}-\d{2})/gu;
+// A plain ✅ only, as the cleanup regexes read it: a hand-typed ✅️ (with
+// U+FE0F) would date the line but stay in its name, so it is not a done date.
+const DONE_DATE_REGEX = /✅\s*(\d{4}-\d{2}-\d{2})/gu;
 
 /**
  * The date a task line's ✅ says it was done on, or null. The LAST one on the
@@ -617,9 +619,26 @@ const REMOVE_ALL: MarkerAction = {
 // counter itself keep TASK_LINE_REGEX (open or done).
 const ANY_TASK_LINE_REGEX = /^\s*(?:[-*+]|\d+[.)])\s*\[[^\]]\]\s+(.*)$/;
 
+/**
+ * A note's lines for a write: split on "\n" only, with a line's own "\r"
+ * (a note saved with Windows line endings) taken off, so the $-anchored task
+ * regexes match it. {@link joinLinesForWrite} puts each "\r" back where it
+ * was, so a write changes the edited lines and no line ending.
+ */
+export function splitLinesForWrite(content: string): { lines: string[]; cr: boolean[] } {
+  const raw = content.split("\n");
+  const cr = raw.map((line) => line.endsWith("\r"));
+  return { lines: raw.map((line, i) => (cr[i] ? line.slice(0, -1) : line)), cr };
+}
+
+/** The text {@link splitLinesForWrite} took apart, each "\r" back in place. */
+export function joinLinesForWrite(lines: readonly string[], cr: readonly boolean[]): string {
+  return lines.map((line, i) => (cr[i] === true ? line + "\r" : line)).join("\n");
+}
+
 /** Apply a line transform to every task line (any status) in a note. */
 function transformTaskLines(content: string, action: MarkerAction): PomodoroMarkerContentResult {
-  const lines = content.split("\n");
+  const { lines, cr } = splitLinesForWrite(content);
   let linesChanged = 0;
   let markersChanged = 0;
 
@@ -633,7 +652,7 @@ function transformTaskLines(content: string, action: MarkerAction): PomodoroMark
     }
   }
 
-  return { content: lines.join("\n"), linesChanged, markersChanged };
+  return { content: joinLinesForWrite(lines, cr), linesChanged, markersChanged };
 }
 
 /** Run {@link repairPomodoroMarkerPlacement} over every task line. */
@@ -1403,7 +1422,8 @@ export async function loadTasks(app: App, options: TaskLoadOptions): Promise<Tas
   for (const file of files) {
     const pinOnly = file === pinFile;
     const content = await app.vault.cachedRead(file);
-    const lines = content.split("\n");
+    // A read path: CRLF notes too (TASK_LINE_REGEX's `.` stops at a \r).
+    const lines = content.split(/\r?\n/);
 
     for (const line of lines) {
       const match = line.match(TASK_LINE_REGEX);

@@ -12,7 +12,7 @@ import {
   stubFocus,
   type StubEl,
 } from "../__mocks__/obsidian";
-import type { LoggedLine } from "../logEditor";
+import { FORM_NOTE_LONG_MESSAGE, type LoggedLine } from "../logEditor";
 import type { FocusNote } from "../logLine";
 import {
   ReviewSessions,
@@ -1564,5 +1564,363 @@ describe("the dialog", () => {
     expect(dialogs.size).toBe(0);
     expect(closed).toBe(1);
     expect(modal.shownDate).toBeNull();
+  });
+});
+
+describe("review round 1 (0.7.3)", () => {
+  /** Moves that wait: each is finished by hand, and a cancelled one rejects. */
+  function holdMoves(f: Fake) {
+    const moves: { el: StubEl; finish: () => void; cancelled: boolean }[] = [];
+    f.reduce = false;
+    f.host.motion.animate = (el) => {
+      let resolve: (v: unknown) => void = () => undefined;
+      let reject: (e: unknown) => void = () => undefined;
+      const finished = new Promise((rs, rj) => ((resolve = rs), (reject = rj)));
+      finished.catch(() => undefined);
+      const move = {
+        el: el as unknown as StubEl,
+        finish: () => resolve(undefined),
+        cancelled: false,
+      };
+      moves.push(move);
+      return {
+        finished,
+        cancel: () => {
+          move.cancelled = true;
+          reject(new Error("cancelled"));
+        },
+      };
+    };
+    return moves;
+  }
+
+  it("draws the row again when a closing editor's fold is overtaken by the next editor", async () => {
+    const f = fake();
+    const { root } = mount(f);
+    await flush();
+    holdMoves(f);
+    click(root, one(rows(root)[1], "gp-review-add-note"));
+    click(root, one(root, "gp-review-cancel"));
+    // The fold is still running: another row's pencil opens the next editor.
+    click(root, one(rows(root)[0], "gp-review-edit-note"));
+    await flush();
+    expect(all(root, "gp-review-editor")).toHaveLength(1);
+    expect(one(rows(root)[1], "gp-review-add-note")).toBeDefined();
+    // The new editor keeps the focus.
+    expect(stubFocus.el).toBe(one(rows(root)[0], "gp-note-text"));
+  });
+
+  it("closes an editor as written before Delete, so none is left on a line that has gone", async () => {
+    const f = fake();
+    const { root } = mount(f);
+    await flush();
+    click(root, one(rows(root)[1], "gp-review-add-note"));
+    click(root, one(rows(root)[1], "gp-review-more"));
+    f.files["2026-10-02"] = `${OCT_02.split("\n")[0]}\n`;
+    Menu.last?.items[1].click?.();
+    await flush();
+    expect(f.deleted).toHaveLength(1);
+    expect(all(root, "gp-review-editor")).toHaveLength(0);
+    expect(rows(root)).toHaveLength(1);
+    expect(stubFocus.el?.classes).toContain("gp-review-more");
+  });
+
+  it("closes an editor as written before Edit times", async () => {
+    const f = fake();
+    const { root } = mount(f);
+    await flush();
+    click(root, one(rows(root)[1], "gp-review-add-note"));
+    click(root, one(rows(root)[1], "gp-review-more"));
+    Menu.last?.items[0].click?.();
+    await flush();
+    expect(f.edited).toHaveLength(1);
+    expect(all(root, "gp-review-editor")).toHaveLength(0);
+  });
+
+  it("refuses Delete, Edit times and the With notes chip while the editor holds unsaved words", async () => {
+    const f = fake();
+    const { root } = mount(f);
+    await flush();
+    click(root, one(rows(root)[1], "gp-review-add-note"));
+    type(root, one(root, "gp-note-text"), "half a thought");
+    for (const item of [1, 0]) {
+      click(root, one(rows(root)[0], "gp-review-more"));
+      Menu.last?.items[item].click?.();
+      await flush();
+    }
+    expect(f.deleted).toHaveLength(0);
+    expect(f.edited).toHaveLength(0);
+    const chip = one(root, "gp-review-chip");
+    click(root, chip);
+    await flush();
+    expect(chip.attrs["aria-pressed"]).not.toBe("true");
+    expect(rows(root)).toHaveLength(2);
+    expect(one(root, "gp-note-text").value).toBe("half a thought");
+    expect(one(root, "gp-review-editor-message").text).toBe(NOT_SAVED_TEXT);
+  });
+
+  it("keeps the editing row's ⋯ working after the day is read again", async () => {
+    const f = fake();
+    const { root } = mount(f);
+    await flush();
+    click(root, one(rows(root)[1], "gp-review-add-note"));
+    f.watching?.(["2026-10-02"]);
+    f.timers.at(-1)?.();
+    await flush();
+    Menu.last = null;
+    click(root, one(rows(root)[1], "gp-review-more"));
+    expect(Menu.last).not.toBeNull();
+  });
+
+  it("keeps a day switch when the day being left is touched while it reads", async () => {
+    const f = fake();
+    const { root } = mount(f);
+    await flush();
+    const held = new Map<string, (content: string | null) => void>();
+    f.held = held;
+    click(root, all(root, "gp-review-step")[0]);
+    f.watching?.(["2026-10-02"]);
+    f.timers.at(-1)?.();
+    for (const [date, resolve] of held) resolve(f.files[date] ?? null);
+    await flush();
+    for (const [date, resolve] of held) resolve(f.files[date] ?? null);
+    await flush();
+    expect(label(root)).toBe("Thu, Oct 1, 2026");
+  });
+
+  it("does not cache a calendar mark read while its file changed", async () => {
+    const f = fake();
+    const held = new Map<string, (c: string | null) => void>();
+    f.host.readCached = (date) => {
+      f.cachedReads.push(date);
+      return new Promise((resolve) => held.set(date, resolve));
+    };
+    const { root } = mount(f);
+    await flush();
+    click(root, one(root, "gp-review-date"));
+    await flush();
+    const first = [...held.keys()][0];
+    // The file changes while its mark is read: the read answers the old text.
+    const old = f.files[first];
+    f.files[first] = `${old}${line(first, "13:00", "sz00000009")}\n`;
+    f.watching?.([first]);
+    held.get(first)?.(old);
+    await flush();
+    for (const [date, resolve] of held) if (date !== first) resolve(f.files[date]);
+    await flush();
+    f.timers.at(-1)?.();
+    await flush();
+    // Read again once things settled, not kept from the read that raced.
+    expect(f.cachedReads.filter((d) => d === first)).toHaveLength(2);
+  });
+
+  it("hides a deleted row once it has folded, until the day is read again", async () => {
+    const f = fake();
+    const { root } = mount(f);
+    await flush();
+    const moves = holdMoves(f);
+    const row = rows(root)[0];
+    f.held = new Map();
+    click(root, one(row, "gp-review-more"));
+    Menu.last?.items[1].click?.();
+    await flush();
+    moves.at(-1)?.finish();
+    await flush();
+    expect(row.classes).toContain("gp-hidden");
+  });
+
+  it("refuses a note past the limit with a message, and writes nothing", async () => {
+    const f = fake();
+    const { root, body } = mount(f);
+    await flush();
+    click(root, one(rows(root)[1], "gp-review-add-note"));
+    type(root, one(root, "gp-note-text"), "x".repeat(501));
+    click(root, one(root, "gp-note-save"));
+    await flush();
+    expect(f.saved).toHaveLength(0);
+    expect(one(root, "gp-review-editor-message").text).toBe(FORM_NOTE_LONG_MESSAGE);
+    expect(one(root, "gp-note-text").value).toHaveLength(501);
+    expect(body.statusText).not.toBe(NOTE_SAVED_STATUS);
+  });
+  it("closes the calendar when Tab takes the focus out of it, not when a cell is redrawn", async () => {
+    const f = fake();
+    const { root } = mount(f);
+    await flush();
+    click(root, one(root, "gp-review-date"));
+    await flush();
+    const popover = one(root, "gp-review-popover");
+    const out = (relatedTarget: StubEl | null) => {
+      for (const listener of root.listeners.focusout ?? []) {
+        listener({ target: one(popover, "gp-review-cal-month"), relatedTarget } as never);
+      }
+    };
+    // Redrawn under the focus, or to a cell inside it: it stays open.
+    out(null);
+    out(all(popover, "gp-review-cal-day").find((d) => d.tag === "button") ?? null);
+    expect(one(root, "gp-review-date").attrs["aria-expanded"]).toBe("true");
+    // On to the chip under it: it closes, and leaves the focus where it went.
+    out(one(root, "gp-review-chip"));
+    await flush();
+    expect(one(root, "gp-review-date").attrs["aria-expanded"]).toBe("false");
+  });
+});
+
+describe("review round 1's styles (0.7.3)", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8").replace(
+    /\/\*[\s\S]*?\*\//gu,
+    ""
+  );
+  const rule = (sel: string): string => {
+    const want = sel.replace(/\s+/gu, " ").trim();
+    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
+      if (m[1].replace(/\s+/gu, " ").trim() === want) return m[2];
+    }
+    throw new Error(`no rule ${sel}`);
+  };
+
+  it("scrolls a keyboard focus clear of the sticky blocks, on both scrollers", () => {
+    const body = rule(".modal.gp-review-modal, .modal.gp-review-modal > .modal-content");
+    expect(body).toMatch(/scroll-padding-top:/u);
+    expect(body).toMatch(/scroll-padding-bottom:/u);
+  });
+
+  it("holds Fix, Today and the year pills to the 36px touch floor", () => {
+    const sel = [
+      "gp-review-warning button.gp-review-fix",
+      "gp-review-cal-footer button.gp-review-cal-today",
+      "gp-review-cal-years button.gp-review-cal-year",
+    ]
+      .flatMap((b) => [`body.is-mobile .gp-review .${b}`, `body.is-tablet .gp-review .${b}`])
+      .join(", ");
+    expect(rule(sel)).toMatch(/min-height: 36px;/u);
+  });
+});
+
+describe("review round 2 (0.7.3)", () => {
+  /** Moves that wait, with their frames: each finished by hand, a cancelled one rejects. */
+  function holdMoves(f: Fake) {
+    const moves: { el: StubEl; frames: Keyframe[]; finish: () => void; cancelled: boolean }[] = [];
+    f.reduce = false;
+    f.host.motion.animate = (el, frames) => {
+      let resolve: (v: unknown) => void = () => undefined;
+      let reject: (e: unknown) => void = () => undefined;
+      const finished = new Promise((rs, rj) => ((resolve = rs), (reject = rj)));
+      finished.catch(() => undefined);
+      const move = {
+        el: el as unknown as StubEl,
+        frames,
+        finish: () => resolve(undefined),
+        cancelled: false,
+      };
+      moves.push(move);
+      return {
+        finished,
+        cancel: () => {
+          move.cancelled = true;
+          reject(new Error("cancelled"));
+        },
+      };
+    };
+    return moves;
+  }
+  const finishAll = (moves: { finish: () => void; cancelled: boolean }[]) => {
+    for (const m of moves) if (!m.cancelled) m.finish();
+  };
+  const attached = (el: StubEl, root: StubEl): boolean => {
+    for (let n: StubEl | null = el; n !== null; n = n.parent) if (n === root) return true;
+    return false;
+  };
+
+  it("leaves the focus in an editor opened while a save folds", async () => {
+    const f = fake();
+    const { root } = mount(f);
+    await flush();
+    const moves = holdMoves(f);
+    click(root, one(rows(root)[1], "gp-review-add-note"));
+    type(root, one(root, "gp-note-text"), "new words");
+    click(root, one(root, "gp-note-save"));
+    await flush();
+    click(root, one(rows(root)[0], "gp-review-edit-note"));
+    const textarea = one(rows(root)[0], "gp-note-text");
+    finishAll(moves);
+    await flush();
+    await flush();
+    expect(all(root, "gp-review-editor")).toHaveLength(1);
+    expect(stubFocus.el).toBe(textarea);
+  });
+
+  it("folds the row on screen when Delete comes from the editing row after its line moved", async () => {
+    const f = fake();
+    const { root } = mount(f);
+    await flush();
+    click(root, one(rows(root)[1], "gp-review-add-note"));
+    f.files["2026-10-02"] = `${line("2026-10-02", "08:00", "sa00000009")}\n${OCT_02}`;
+    f.watching?.(["2026-10-02"]);
+    f.timers.at(-1)?.();
+    await flush();
+    expect(rows(root)).toHaveLength(3);
+    const moves = holdMoves(f);
+    click(root, one(rows(root)[2], "gp-review-more"));
+    f.held = new Map();
+    Menu.last?.items[1].click?.();
+    await flush();
+    const fold = moves.find((m) => m.frames.some((fr) => fr.height === "0px"));
+    expect(f.deleted).toHaveLength(1);
+    expect(fold).toBeDefined();
+    expect(attached(fold?.el as StubEl, root)).toBe(true);
+    fold?.finish();
+    await flush();
+    expect(fold?.el.classes).toContain("gp-hidden");
+  });
+
+  it("leaves a calendar opened while a Cancel folds open, with its focus", async () => {
+    const f = fake();
+    const { root } = mount(f);
+    await flush();
+    const moves = holdMoves(f);
+    click(root, one(rows(root)[1], "gp-review-add-note"));
+    click(root, one(root, "gp-review-cancel"));
+    click(root, one(root, "gp-review-date"));
+    await flush();
+    const popover = one(root, "gp-review-popover");
+    const inCal = stubFocus.el;
+    expect(inCal !== null && popover.contains(inCal)).toBe(true);
+    finishAll(moves);
+    await flush();
+    expect(stubFocus.el).toBe(inCal);
+    expect(one(root, "gp-review-date").attrs["aria-expanded"]).toBe("true");
+  });
+
+  it("keeps a change to the day being switched to that lands during the slide-out", async () => {
+    const f = fake();
+    const { root } = mount(f);
+    await flush();
+    const moves = holdMoves(f);
+    click(root, all(root, "gp-review-step")[0]);
+    await flush();
+    f.files["2026-10-01"] = `${OCT_01}${line("2026-10-01", "10:00", "sb00000002")}\n`;
+    f.watching?.(["2026-10-01"]);
+    f.timers.at(-1)?.();
+    await flush();
+    finishAll(moves);
+    await flush();
+    finishAll(moves);
+    await flush();
+    expect(label(root)).toBe("Thu, Oct 1, 2026");
+    expect(rows(root)).toHaveLength(2);
+  });
+
+  it("takes the too-long message away once the note is short enough again", async () => {
+    const f = fake();
+    const { root } = mount(f);
+    await flush();
+    click(root, one(rows(root)[1], "gp-review-add-note"));
+    const box = one(root, "gp-note-text");
+    type(root, box, "x".repeat(501));
+    click(root, one(root, "gp-note-save"));
+    await flush();
+    expect(text(one(root, "gp-review-editor"))).toContain(FORM_NOTE_LONG_MESSAGE);
+    type(root, box, "x".repeat(400));
+    expect(text(one(root, "gp-review-editor"))).not.toContain(FORM_NOTE_LONG_MESSAGE);
   });
 });

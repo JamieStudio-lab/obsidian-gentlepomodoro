@@ -89,7 +89,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   ring. The section labels and hint lines in the timer panel's settings are a
   step darker, for contrast.
 - **Touch sizes.** In Review sessions on a phone or tablet, the note editor's
-  **Cancel** and **Save** and a row's **⋯** and pencil are 44px tall.
+  **Cancel** and **Save** and a row's **⋯** and pencil are 44px tall, and
+  **Fix**, the calendar's **Today** and its year pills are at least 36px.
 - **The task list in the session form** fits an old session better. It also
   offers tasks finished up to 30 days after the session's date, marked as
   done. The session's own task is always first, marked **Current**. Each row
@@ -99,6 +100,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A session logged in a file named in another script's digits can be read, but
   changes to it are refused ("line changed") until **Convert old log lines**
   renames the file.
+
+### Fixed
+
+- **Tasks in notes saved with Windows line endings (CRLF)** were hidden from
+  the task list, all but the note's last line. They are listed now, in the
+  timer panel and in the session form. The per-task 🍅 counter and its Repair
+  and Remove commands reach those tasks too, and keep the note's line endings.
 
 ## [0.7.2] — 2026-11-14
 
