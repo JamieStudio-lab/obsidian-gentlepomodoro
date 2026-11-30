@@ -914,6 +914,24 @@ describe("TimerEngine — the 🍅 counter on a task with no 🆔", () => {
     expect(vault.contents[PATH]).toBe("- [ ] Write docs ⏳ 2026-10-01\n");
   });
 
+  it("reads the session's time before it waits for the vault (review: nothing held it to that)", async () => {
+    // The next session's end may set it while this write is waiting.
+    const { vault, stub, timer } = counting("- [ ] Write docs ⏳ 2026-10-01\n");
+    stub.settings.pomodoroCountShowsTime = true;
+    link(timer, "- [ ] Write docs ⏳ 2026-10-01");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const disk = stub.plugin.app.vault as any;
+    const process = disk.process.bind(disk);
+    disk.process = (...args: unknown[]) => {
+      stub.plugin.logManager.lastLineSeconds = 9999;
+      return process(...args);
+    };
+
+    await timer.finish();
+
+    expect(vault.contents[PATH]).toBe("- [ ] Write docs 🍅 1 ⏱️ 25m ⏳ 2026-10-01\n");
+  });
+
   it("counts a 🆔 task in a CRLF note (review round 2)", async () => {
     const { vault, timer } = counting("- [ ] Write docs 🆔 abc123 ⏳ 2026-10-01\r\n");
     timer.setTask("Write docs", PATH, "abc123", "Write docs 🆔 abc123 ⏳ 2026-10-01");

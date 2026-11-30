@@ -55,6 +55,7 @@ import {
   removeAllPomodoroMarkersInVault,
   removeMisplacedPomodoroMarkersInVault,
   repairPomodoroMarkersInVault,
+  setTimeMarkerSource,
   scanAllPomodoroMarkersInVault,
   scanMisplacedPomodoroMarkersInVault,
 } from "./taskLoader";
@@ -166,6 +167,10 @@ export default class GentlePomoPlugin extends Plugin {
   });
 
   override async onload() {
+    // Before anything reads a task line: whether a ⏱️ time standing alone is
+    // the plugin's marker or the user's text is this setting, read live
+    // (`this.settings` is replaced whole by every load).
+    setTimeMarkerSource(() => this.settings?.pomodoroCountShowsTime === true);
     await this.loadSettings();
     // Kept on this device, never in data.json: the open session, so a quit or
     // a crash can offer it back, and lines a write failed on. Constructing the
@@ -544,6 +549,13 @@ export default class GentlePomoPlugin extends Plugin {
    * lines without changing any file, and log the per-file breakdown so the
    * user can inspect before repairing or removing.
    */
+  /** What a marker sweep's wording calls its markers: with the time on they include ⏱️ times. */
+  private markerKind(): { kind: string; kept: string } {
+    return this.settings.pomodoroCountShowsTime
+      ? { kind: "🍅 or ⏱️", kept: "counts and times" }
+      : { kind: "🍅", kept: "counts" };
+  }
+
   async checkPomodoroMarkers(): Promise<void> {
     await this.runMarkerMaintenance("check", async () => {
       const result = await scanMisplacedPomodoroMarkersInVault(
@@ -552,7 +564,7 @@ export default class GentlePomoPlugin extends Plugin {
       );
       if (result.linesAffected === 0) {
         new Notice(
-          `Gentle pomodoro: no misplaced 🍅 markers found (${result.filesScanned} file(s) scanned). Nothing to repair.`
+          `Gentle pomodoro: no misplaced ${this.markerKind().kind} markers found (${result.filesScanned} file(s) scanned). Nothing to repair.`
         );
         return;
       }
@@ -560,7 +572,7 @@ export default class GentlePomoPlugin extends Plugin {
         logger.warn(`Misplaced 🍅 marker check: ${f.lines} line(s) in "${f.path}"`);
       }
       new Notice(
-        `Gentle pomodoro: found ${result.markersAffected} misplaced 🍅 marker(s) in ${result.filesAffected} of ${result.filesScanned} file(s). Nothing was changed — the affected files are listed in the developer console.`
+        `Gentle pomodoro: found ${result.markersAffected} misplaced ${this.markerKind().kind} marker(s) in ${result.filesAffected} of ${result.filesScanned} file(s). Nothing was changed — the affected files are listed in the developer console.`
       );
     });
   }
@@ -579,14 +591,14 @@ export default class GentlePomoPlugin extends Plugin {
       );
       if (scan.linesAffected === 0) {
         new Notice(
-          `Gentle pomodoro: no misplaced 🍅 markers found (${scan.filesScanned} file(s) scanned).`
+          `Gentle pomodoro: no misplaced ${this.markerKind().kind} markers found (${scan.filesScanned} file(s) scanned).`
         );
         return;
       }
 
       const confirmed = await confirmAction(this.app, {
         title: "Repair misplaced pomodoro markers?",
-        body: `Move ${scan.markersAffected} misplaced 🍅 marker(s) in ${scan.filesAffected} file(s) back in front of the Tasks fields? Their counts are kept — a line with two markers keeps the first one's.`,
+        body: `Move ${scan.markersAffected} misplaced ${this.markerKind().kind} marker(s) in ${scan.filesAffected} file(s) back in front of the Tasks fields? Their ${this.markerKind().kept} are kept — a line with two markers keeps the first one's.`,
         ctaText: `Repair ${scan.markersAffected} marker(s)`,
       });
       if (!confirmed) return;
@@ -602,7 +614,7 @@ export default class GentlePomoPlugin extends Plugin {
   }
 
   /**
-   * Alternative to repair: delete misplaced 🍅 markers, restoring affected
+   * Alternative to repair: delete misplaced ${this.markerKind().kind} markers, restoring affected
    * lines to their pre-bug form (their lifetime counts are lost). Correctly
    * placed markers are never touched.
    */
@@ -614,14 +626,14 @@ export default class GentlePomoPlugin extends Plugin {
       );
       if (scan.linesAffected === 0) {
         new Notice(
-          `Gentle pomodoro: no misplaced 🍅 markers found (${scan.filesScanned} file(s) scanned).`
+          `Gentle pomodoro: no misplaced ${this.markerKind().kind} markers found (${scan.filesScanned} file(s) scanned).`
         );
         return;
       }
 
       const confirmed = await confirmAction(this.app, {
         title: "Remove misplaced pomodoro markers?",
-        body: `Delete ${scan.markersAffected} misplaced 🍅 marker(s) in ${scan.filesAffected} file(s)? Their lifetime counts will be lost.`,
+        body: `Delete ${scan.markersAffected} misplaced ${this.markerKind().kind} marker(s) in ${scan.filesAffected} file(s)? Their lifetime ${this.markerKind().kept} will be lost.`,
         ctaText: `Remove ${scan.markersAffected} marker(s)`,
         destructive: true,
       });
@@ -632,7 +644,7 @@ export default class GentlePomoPlugin extends Plugin {
         this.settings.pomodoroCountShowsTime
       );
       new Notice(
-        `Gentle pomodoro: removed ${result.markersAffected} misplaced 🍅 marker(s) in ${result.filesAffected} file(s).`
+        `Gentle pomodoro: removed ${result.markersAffected} misplaced ${this.markerKind().kind} marker(s) in ${result.filesAffected} file(s).`
       );
     });
   }
@@ -659,7 +671,7 @@ export default class GentlePomoPlugin extends Plugin {
 
       const confirmed = await confirmAction(this.app, {
         title: "Remove all pomodoro markers?",
-        body: `Delete ${scan.markersAffected} ${kind} marker(s) in ${scan.filesAffected} file(s)? All lifetime counts will be lost and this cannot be undone — consider backing up your vault first.`,
+        body: `Delete ${scan.markersAffected} ${kind} marker(s) in ${scan.filesAffected} file(s)? All lifetime ${loneTime ? "counts and times" : "counts"} will be lost and this cannot be undone — consider backing up your vault first.`,
         ctaText: `Remove ${scan.markersAffected} marker(s)`,
         destructive: true,
       });
@@ -791,6 +803,7 @@ export default class GentlePomoPlugin extends Plugin {
     this.api = undefined;
     // And the work still awaited stops: the look for old log lines.
     this.unloaded = true;
+    setTimeMarkerSource(() => false);
     // A session question answered after unload acted from this disposed
     // plugin, beside the reloaded one that asks again: two lines for one
     // session (F19). Closed, each answers as Esc does — the Stop is cancelled,

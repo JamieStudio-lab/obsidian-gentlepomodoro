@@ -19,8 +19,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
     alone: `- [ ] Write docs ⏱️ 1h 15m ⏳ 2026-12-01`.
   - The time starts from when you turn it on. Sessions from before are not
     added, so a task counted earlier shows more 🍅 than its time covers.
-  - Turn it off and the time stops growing. It stays on the task until you
-    delete it or use **Remove all**.
+  - Turn it off and the time stops growing. It stays on the task. To clear the
+    times, use **Remove all** while the setting is still on: once it is off, a
+    time that stands alone is your own text, and no tool touches it.
   - With "Split at the switch", a task gets every part of the session that was
     logged for it.
   - While the setting is on, a `⏱️` time you wrote yourself at the end of a

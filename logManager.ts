@@ -707,7 +707,7 @@ export class LogManager {
    * The active seconds the last counted session gave the task linked at its
    * end: the whole session, or with "Split at the switch" every part logged
    * for that task (A, then B, then A again gives A both of its parts, as the
-   * log does). Set before
+   * log does). Set anew by every session that counts, never added to. Set before
    * endSession resolves true; the 🍅 counter's time (0.7.4) reads it straight
    * after, while the end is still claimed.
    */
@@ -743,14 +743,19 @@ export class LogManager {
       // lines, not sessions.
       if (loggedTotalSeconds(session) < MIN_SESSION_SECONDS) return false;
       const parts = segmentLogs(session, closed);
-      const ended = parts[parts.length - 1];
+      // The parts logged for the task linked at the end — the session's own,
+      // not the last LINE's: a last part under a minute is merged into the
+      // part before it, another task's (A 10m, B 14m30s, A 30s logs A 600 and
+      // B 900, and A is owed 10 minutes, not B's 15). A task with a 🆔 is the
+      // same task under any name, so one renamed mid-session keeps its
+      // earlier parts.
+      const own = (part: SessionLog) =>
+        part.taskPath === session.taskPath &&
+        (session.taskId !== undefined
+          ? part.taskId === session.taskId
+          : part.taskId === undefined && part.taskName === session.taskName);
       this.lastLineSeconds = parts
-        .filter(
-          (part) =>
-            part.taskPath === ended.taskPath &&
-            part.taskId === ended.taskId &&
-            part.taskName === ended.taskName
-        )
+        .filter(own)
         .reduce((sum, part) => sum + loggedTotalSeconds(part), 0);
       const written = await this.writeLog(parts);
       // Unload can land during the write; the reloaded plugin's store is

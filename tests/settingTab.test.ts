@@ -2524,6 +2524,29 @@ describe("the status bar group (0.6.8)", () => {
     expect(methods.indexOf("saveSettings")).toBeGreaterThanOrEqual(0);
   });
 
+  it("keeps the 🍅 count and the focus time two settings, each row on its own key (0.7.4)", async () => {
+    await ctx.tab.setControlValue("pomodoroCountShowsTime", true);
+    expect(ctx.settings.pomodoroCountShowsTime).toBe(true);
+    expect(ctx.settings.incrementPomodoroCountOnFinish).toBe(false);
+
+    await ctx.tab.setControlValue("incrementPomodoroCountOnFinish", true);
+    await ctx.tab.setControlValue("pomodoroCountShowsTime", false);
+    expect(ctx.settings.incrementPomodoroCountOnFinish).toBe(true);
+    expect(ctx.settings.pomodoroCountShowsTime).toBe(false);
+
+    // The rows themselves, read as text: each name over its own key.
+    const source = readFileSync(
+      resolve(__dirname, "..", "GentlePomoSettingTab.ts"),
+      "utf8"
+    ).replace(/\s+/g, " ");
+    expect(source).toContain(
+      'name: POMO_TIME_TOGGLE_NAME, desc: POMO_TIME_TOGGLE_DESC, control: { type: "toggle", key: "pomodoroCountShowsTime" }'
+    );
+    expect(source).toContain(
+      'name: "Count pomodoros on the task", desc: POMO_COUNT_TOGGLE_DESC, control: { type: "toggle", key: "incrementPomodoroCountOnFinish" }'
+    );
+  });
+
   it("hands a goal change to today's log file, after saving, and nothing it refuses", async () => {
     // Today's file records the goal as it is set now (0.6.9): without this a
     // goal changed after the day's last session left the old number, and the
