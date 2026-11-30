@@ -522,6 +522,16 @@ describe("removeAllPomodoroMarkersInContent", () => {
       ].join("\n")
     );
   });
+  it("reaches a note with Windows line endings and keeps every \\r (CRLF sweep)", () => {
+    const content =
+      "- [ ] Placed 🍅 3 ⏳ 2025-12-23\r\n- [ ] Misplaced ⏳ 2025-12-23 🍅 2\r\nLast\r\n";
+
+    const result = removeAllPomodoroMarkersInContent(content);
+    expect(result.linesChanged).toBe(2);
+    expect(result.content).toBe(
+      "- [ ] Placed ⏳ 2025-12-23\r\n- [ ] Misplaced ⏳ 2025-12-23\r\nLast\r\n"
+    );
+  });
 });
 
 describe("removeMisplacedPomodoroMarkersInContent", () => {

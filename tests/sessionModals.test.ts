@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { App } from "obsidian";
 // The recording stubs, by path so `tsc` sees them (see tests/settingTab.test.ts).
 import {
@@ -6,6 +8,7 @@ import {
   Modal,
   Platform,
   clickEl,
+  stubEl,
   type ModalContent,
   type RecordedComponent,
   type StubEl,
@@ -17,13 +20,23 @@ import {
   FOCUS_NOTE_TITLE,
   saveShortcutText,
 } from "../focusNoteCard";
+import moment from "moment";
 import {
-  PickSessionModal,
+  ACTIVE_MINUTES_RULE,
+  SKIPPED_STATUS_DESC,
   askSessionForm,
   type SessionFormOptions,
   type SessionTaskChoice,
 } from "../sessionModals";
-import { loggedLines, type LoggedLine, type SessionForm, type SessionTask } from "../logEditor";
+import {
+  editedLine,
+  formFromLine,
+  loggedLines,
+  type SessionForm,
+  type SessionTask,
+} from "../logEditor";
+import { parseLogLine } from "../logLine";
+import type { MomentLike } from "../momentTypes";
 
 /**
  * The session dialog (0.6.9, C6), run on the recording mock: what it hands
@@ -70,7 +83,55 @@ function open(set: Partial<SessionFormOptions> = {}) {
   };
   const problem = () =>
     modal.contentEl.children.find((c) => c.classes.includes("gp-setting-note"))?.text;
-  return { options, answer, modal, rows, field, button, problem, settled: () => settled };
+  const part = (cls: string): ModalContent => {
+    const found = modal.contentEl.children.find((c) => c.classes.includes(cls));
+    if (!found) throw new Error(`no ${cls}`);
+    return found;
+  };
+  /** Date, Start and Active minutes: the three boxes on one line. */
+  const times = () => part("gp-session-times");
+  const inputs = () => times().elements.filter((el) => el.tag === "input");
+  const input = (label: "Date" | "Start" | "Active minutes"): StubEl =>
+    inputs()[["Date", "Start", "Active minutes"].indexOf(label)];
+  /** A value typed or picked: the box's value, then its input event. */
+  const type = (label: "Date" | "Start" | "Active minutes", value: string) => {
+    const el = input(label);
+    el.value = value;
+    for (const listener of el.listeners.input ?? []) listener({} as never);
+  };
+  const end = () => part("gp-session-times-note").children[0].text;
+  const row = (name: string) => {
+    const found = rows.find((r) => r.name === name);
+    if (!found) throw new Error(`no row ${name}`);
+    return found;
+  };
+  /** The Task button's own element: the name's span inside it, and its hover text. */
+  const taskButton = (): StubEl => {
+    const el = field("Task").el;
+    if (!el) throw new Error("the Task button has no element");
+    return el;
+  };
+  const taskName = () => taskButton().children.map((c) => c.text);
+  const taskTitle = () => taskButton().getAttribute("title");
+  return {
+    taskButton,
+    taskName,
+    taskTitle,
+    options,
+    answer,
+    modal,
+    rows,
+    field,
+    button,
+    problem,
+    times,
+    inputs,
+    input,
+    type,
+    end,
+    row,
+    settled: () => settled,
+  };
 }
 
 beforeEach(() => {
@@ -81,34 +142,67 @@ beforeEach(() => {
 describe("the session dialog", () => {
   it("shows the six values it edits, filled from the form it was given", () => {
     const d = open({ form: { ...FORM, kind: "long-break", status: "cancelled" } });
-    expect(d.rows.slice(0, 6).map((r) => r.name)).toEqual([
-      "Kind",
-      "Task",
-      "Date",
-      "Start time",
-      "Active minutes",
-      "Status",
-    ]);
+    expect(d.rows.slice(0, 3).map((r) => r.name)).toEqual(["Kind", "Task", "Status"]);
     expect(d.field("Kind").value).toBe("long-break");
     expect(d.field("Kind").options.map((o) => o.label)).toEqual([
       "Focus",
       "Short break",
       "Long break",
     ]);
-    expect(d.field("Task").buttonText).toBe("No task");
-    expect(d.field("Date").value).toBe("2026-10-02");
-    expect(d.field("Start time").value).toBe("09:30");
-    expect(d.field("Active minutes").value).toBe("25");
+    expect(d.taskName()).toEqual(["No task"]);
+    expect(d.input("Date").value).toBe("2026-10-02");
+    expect(d.input("Start").value).toBe("09:30");
+    expect(d.input("Active minutes").value).toBe("25");
     expect(d.field("Status").value).toBe("cancelled");
     expect(d.field("Status").options.map((o) => o.label)).toEqual(["Finished", "Skipped"]);
+  });
+
+  it("puts date, start and minutes on one line, each under its own label", () => {
+    const d = open();
+    const labels = d.times().elements.filter((el) => el.tag === "label");
+    expect(labels.map((el) => el.classes)).toEqual([
+      ["gp-session-field"],
+      ["gp-session-field"],
+      ["gp-session-field"],
+    ]);
+    expect(labels.map((el) => el.children.map((c) => [c.tag, c.classes, c.text]))).toEqual([
+      [["span", ["gp-session-field-label"], "Date"]],
+      [["span", ["gp-session-field-label"], "Start"]],
+      [["span", ["gp-session-field-label"], "Active minutes"]],
+    ]);
+    // The rule the layout can't say stays, short and muted, under them.
+    const note = d.modal.contentEl.children.find((c) =>
+      c.classes.includes("gp-session-times-note")
+    );
+    expect(note?.children.map((c) => [c.classes, c.text])).toEqual([
+      [["gp-session-end"], ""],
+      [["gp-session-rule"], ACTIVE_MINUTES_RULE],
+    ]);
+    // No long descriptions on the rows: only Status keeps its one rule.
+    expect(d.row("Task").desc).toBe("");
+    expect(d.row("Kind").desc).toBe("");
+    expect(d.row("Status").desc).toBe(SKIPPED_STATUS_DESC);
+    expect(SKIPPED_STATUS_DESC).not.toMatch(/break/i);
+  });
+
+  it("picks the date and the start with the system's pickers, and the minutes as text", () => {
+    const d = open();
+    expect(d.inputs().map((el) => [el.classes, el.attrs.type])).toEqual([
+      [["gp-session-input"], "date"],
+      [["gp-session-input"], "time"],
+      [["gp-session-input"], "text"],
+    ]);
+    // No step: a time box then gives HH:MM, the form's own format.
+    expect(d.input("Start").attrs.step).toBeUndefined();
+    expect(d.input("Active minutes").attrs.inputmode).toBe("numeric");
   });
 
   it("hands back what was typed, and leaves the form it was given alone", async () => {
     const d = open();
     d.field("Kind").change?.("short-break" as never);
-    d.field("Date").change?.("2026-10-01" as never);
-    d.field("Start time").change?.("8:15" as never);
-    d.field("Active minutes").change?.("5" as never);
+    d.type("Date", "2026-10-01");
+    d.type("Start", "08:15");
+    d.type("Active minutes", "5");
     d.field("Status").change?.("cancelled" as never);
     d.button("Add").click?.();
     await expect(d.answer).resolves.toEqual({
@@ -117,7 +211,7 @@ describe("the session dialog", () => {
         kind: "short-break",
         task: null,
         date: "2026-10-01",
-        time: "8:15",
+        time: "08:15",
         minutes: "5",
         status: "cancelled",
       },
@@ -127,16 +221,136 @@ describe("the session dialog", () => {
 
   it("stays open and says why when the values cannot be saved", async () => {
     const d = open();
-    d.field("Active minutes").change?.("0" as never);
+    d.type("Active minutes", "0");
     d.button("Add").click?.();
     await Promise.resolve();
     expect(d.settled()).toBe(false);
     expect(d.problem()).toBe("Not a session.");
     // Fixed, it goes through, and the message clears.
-    d.field("Active minutes").change?.("30" as never);
+    d.type("Active minutes", "30");
     d.button("Add").click?.();
     await expect(d.answer).resolves.toMatchObject({ action: "save", form: { minutes: "30" } });
     expect(d.problem()).toBe("");
+  });
+
+  describe("the end time", () => {
+    it("says what endText gives for the values as they stand, as they change", () => {
+      const seen: SessionForm[] = [];
+      const d = open({
+        endText: (form) => {
+          seen.push({ ...form });
+          return form.minutes === "" ? null : `Ends ${form.date} ${form.time} +${form.minutes}`;
+        },
+      });
+      expect(d.end()).toBe("Ends 2026-10-02 09:30 +25");
+      d.type("Start", "10:00");
+      expect(d.end()).toBe("Ends 2026-10-02 10:00 +25");
+      d.type("Date", "2026-10-01");
+      expect(d.end()).toBe("Ends 2026-10-01 10:00 +25");
+      d.type("Active minutes", "40");
+      expect(d.end()).toBe("Ends 2026-10-01 10:00 +40");
+      // Nothing to say: nothing shown.
+      d.type("Active minutes", "");
+      expect(d.end()).toBe("");
+      expect(seen.at(-1)).toMatchObject({ date: "2026-10-01", time: "10:00", minutes: "" });
+    });
+
+    it("shows nothing without endText, and nothing when it throws", () => {
+      expect(open().end()).toBe("");
+      const warn = console.warn;
+      console.warn = () => undefined;
+      try {
+        const d = open({
+          endText: () => {
+            throw new Error("no");
+          },
+        });
+        expect(d.end()).toBe("");
+      } finally {
+        console.warn = warn;
+      }
+    });
+  });
+
+  describe("a break", () => {
+    const hidden = (d: ReturnType<typeof open>, name: string) =>
+      d.row(name).settingEl.classes.includes("gp-hidden");
+
+    it("hides Task and Status, and brings them back with what was chosen", async () => {
+      const task: SessionTask = { name: "Write docs", path: "Docs.md" };
+      const d = open({ form: { ...FORM, task, status: "cancelled" } });
+      expect([hidden(d, "Task"), hidden(d, "Status")]).toEqual([false, false]);
+      d.field("Kind").change?.("short-break" as never);
+      expect([hidden(d, "Task"), hidden(d, "Status")]).toEqual([true, true]);
+      expect(hidden(d, "Kind")).toBe(false);
+      d.field("Kind").change?.("long-break" as never);
+      expect([hidden(d, "Task"), hidden(d, "Status")]).toEqual([true, true]);
+      d.field("Kind").change?.("focus" as never);
+      expect([hidden(d, "Task"), hidden(d, "Status")]).toEqual([false, false]);
+      expect(d.taskName()).toEqual(["Write docs"]);
+      d.button("Add").click?.();
+      await expect(d.answer).resolves.toMatchObject({ form: { task, status: "cancelled" } });
+    });
+
+    it("opens with them hidden, and answers with the values it was given, as before", async () => {
+      const task: SessionTask = { name: "Write docs", path: "Docs.md" };
+      const d = open({ form: { ...FORM, kind: "short-break", task, status: "cancelled" } });
+      expect([hidden(d, "Task"), hidden(d, "Status")]).toEqual([true, true]);
+      d.button("Add").click?.();
+      // What the save writes for a break is logEditor's, from these, unchanged.
+      await expect(d.answer).resolves.toEqual({
+        action: "save",
+        form: { ...FORM, kind: "short-break", task, status: "cancelled" },
+      });
+    });
+  });
+
+  describe("a logged line's start, through the pickers (Edit session)", () => {
+    const toMoment = (ms: number) => moment(ms) as unknown as MomentLike;
+    // A start with seconds, as the timer writes it.
+    const LINE =
+      "- 🍅 Focus [Task:: No Task] [Start:: 2026-10-02 09:30:17] [End:: 2026-10-02 09:55:17] [Scheduled:: 1500] [Pauses:: []] [Total:: 1500] [Status:: finished] [Type:: focus] [Overtime:: 0]";
+    const logged = loggedLines(LINE)[0];
+    const initial = formFromLine(logged, toMoment) as SessionForm;
+    const save = async (act: (d: ReturnType<typeof open>) => void) => {
+      const d = open({ form: initial, submitText: "Save", canDelete: true });
+      act(d);
+      d.button("Save").click?.();
+      const answer = await d.answer;
+      if (answer?.action !== "save") throw new Error("not saved");
+      const result = editedLine(logged, initial, answer.form, {
+        toMoment,
+        nowMs: Date.UTC(2026, 11, 1),
+        dayStartHour: 0,
+        fileDate: "2026-10-02",
+      });
+      return result.kind === "ok" ? parseLogLine(result.text)?.values.get("Start") : result.kind;
+    };
+
+    it("opens on the line's clock time, the seconds not in the box", () => {
+      expect(initial.time).toBe("09:30");
+      expect(open({ form: initial }).input("Start").value).toBe("09:30");
+    });
+
+    it("keeps the start byte for byte, seconds included, when the time is not changed", async () => {
+      await expect(save((d) => d.field("Status").change?.("cancelled" as never))).resolves.toBe(
+        "2026-10-02 09:30:17"
+      );
+      // Picked away and back: still no move.
+      await expect(
+        save((d) => {
+          d.type("Start", "09:45");
+          d.type("Start", "09:30");
+          d.field("Status").change?.("cancelled" as never);
+        })
+      ).resolves.toBe("2026-10-02 09:30:17");
+      await expect(save(() => undefined)).resolves.toBe("unchanged");
+    });
+
+    it("moves it by what the picker says, keeping its seconds", async () => {
+      await expect(save((d) => d.type("Start", "09:45"))).resolves.toBe("2026-10-02 09:45:17");
+      await expect(save((d) => d.type("Date", "2026-10-01"))).resolves.toBe("error");
+    });
   });
 
   it("picks a task from the list, or no task", async () => {
@@ -145,23 +359,301 @@ describe("the session dialog", () => {
       path: "Docs.md",
       id: "d0c5",
     };
-    const choices: SessionTaskChoice[] = [{ task, label: "Write docs" }];
+    const choices: SessionTaskChoice[] = [
+      { task, label: "Write docs", note: "Docs", date: "", done: false, current: false },
+    ];
     const d = open({ tasks: () => Promise.resolve(choices) });
     d.field("Task").click?.();
     await new Promise((resolve) => setTimeout(resolve, 0));
     const picker = FuzzySuggestModal.opened;
     if (!picker) throw new Error("the picker did not open");
+    // Typing matches the task's text and its note's name.
     expect(picker.getItems().map((item) => picker.getItemText(item))).toEqual([
       "No task",
-      "Write docs",
+      "Write docs Docs",
     ]);
     picker.onChooseItem(choices[0]);
-    expect(d.field("Task").buttonText).toBe("Write docs #task/develop/docs");
+    // Shown as the picker lists it; the name that is saved keeps its tag (below).
+    expect(d.taskName()).toEqual(["Write docs"]);
+    expect(d.taskTitle()).toBe("Write docs #task/develop/docs");
     picker.onChooseItem(null);
-    expect(d.field("Task").buttonText).toBe("No task");
+    expect(d.taskTitle()).toBe("");
+    expect(d.taskName()).toEqual(["No task"]);
     picker.onChooseItem(choices[0]);
     d.button("Add").click?.();
     await expect(d.answer).resolves.toMatchObject({ action: "save", form: { task } });
+  });
+
+  describe("the task list (0.7.3)", () => {
+    const row = (
+      label: string,
+      set: Partial<SessionTaskChoice> = {},
+      task: SessionTask = { name: `${label} #task/x`, path: `${set.note ?? "Inbox"}.md` }
+    ): SessionTaskChoice => ({
+      task,
+      label,
+      note: "Inbox",
+      date: "",
+      done: false,
+      current: false,
+      ...set,
+    });
+    type Picker = {
+      getItems(): (SessionTaskChoice | null)[];
+      getItemText(choice: SessionTaskChoice | null): string;
+      renderSuggestion(match: { item: SessionTaskChoice | null; match: unknown }, el: StubEl): void;
+      onChooseItem(choice: SessionTaskChoice | null): void;
+    };
+    const press = async (d: ReturnType<typeof open>): Promise<Picker> => {
+      d.field("Task").click?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const picker = FuzzySuggestModal.opened;
+      if (!picker) throw new Error("the picker did not open");
+      return picker as unknown as Picker;
+    };
+    /** A row as drawn: its classes, hover text, and each part's tag, class and text. */
+    const drawn = (picker: Picker, choice: SessionTaskChoice | null) => {
+      const el = stubEl("suggestion-item");
+      picker.renderSuggestion({ item: choice, match: { score: 0, matches: [] } }, el);
+      const parts = (node: StubEl): unknown[] =>
+        node.children.map((c) => [c.tag, c.classes.join(" "), c.text, ...parts(c)]);
+      return { classes: el.classes, title: el.attrs.title, parts: parts(el) };
+    };
+
+    it("reads the tasks when the button is pressed, for the Date the form holds then", async () => {
+      const asked: SessionForm[] = [];
+      const d = open({
+        tasks: (form) => {
+          asked.push(form);
+          return Promise.resolve([]);
+        },
+      });
+      // Not as the dialog opens: nothing is read until the list is wanted.
+      expect(asked).toEqual([]);
+      d.type("Date", "2026-09-24");
+      await press(d);
+      expect(asked.map((form) => form.date)).toEqual(["2026-09-24"]);
+      d.type("Date", "2026-09-25");
+      await press(d);
+      expect(asked.map((form) => form.date)).toEqual(["2026-09-24", "2026-09-25"]);
+      // A copy: the list's reader cannot change the form.
+      asked[1].date = "1999-01-01";
+      d.button("Add").click?.();
+      await expect(d.answer).resolves.toMatchObject({ form: { date: "2026-09-25" } });
+    });
+
+    it("lists No task first, then the rows in the order given", async () => {
+      const rows = [
+        row("Mine", { current: true, done: true }),
+        row("Open", { note: "Garden" }),
+        row("Ticked", { done: true }),
+      ];
+      const picker = await press(open({ tasks: () => Promise.resolve(rows) }));
+      expect(picker.getItems()).toEqual([null, ...rows]);
+      expect(picker.getItems().map((item) => picker.getItemText(item))).toEqual([
+        "No task",
+        "Mine Inbox",
+        "Open Garden",
+        "Ticked Inbox",
+      ]);
+    });
+
+    it("draws a row as the task's text over its note and date", async () => {
+      const picker = await press(open());
+      const open1 = row("Plant the tulips", { note: "Garden", date: "scheduled 2026-10-12" });
+      expect(drawn(picker, open1)).toEqual({
+        classes: ["suggestion-item", "gp-session-task-item"],
+        // The whole name as it is saved, which the row may cut short. `title`
+        // only: an aria-label would replace the text the row shows.
+        title: "Plant the tulips #task/x",
+        parts: [
+          [
+            "div",
+            "gp-session-task-text",
+            "",
+            ["div", "gp-session-task-title", "Plant the tulips"],
+            ["div", "gp-session-task-detail", "Garden · scheduled 2026-10-12"],
+          ],
+        ],
+      });
+    });
+
+    it("tells two tasks of the same text apart by their notes", async () => {
+      const picker = await press(open());
+      const detail = (choice: SessionTaskChoice) =>
+        (drawn(picker, choice).parts[0] as unknown[][])[4]?.[2];
+      expect(detail(row("Review draft", { note: "Paper A" }))).toBe("Paper A");
+      expect(detail(row("Review draft", { note: "Paper B", date: "due 2026-10-05" }))).toBe(
+        "Paper B · due 2026-10-05"
+      );
+      // No second line at all for a task with no note and no date.
+      expect(drawn(picker, row("By hand", { note: "" })).parts).toEqual([
+        ["div", "gp-session-task-text", "", ["div", "gp-session-task-title", "By hand"]],
+      ]);
+    });
+
+    it("tags the session's own task Current and a finished one Done", async () => {
+      const picker = await press(open());
+      const tag = (choice: SessionTaskChoice) => {
+        const { classes, parts } = drawn(picker, choice);
+        return [classes.includes("is-done"), ...parts.slice(1)];
+      };
+      expect(tag(row("Open"))).toEqual([false]);
+      expect(tag(row("Ticked", { done: true }))).toEqual([
+        true,
+        ["span", "gp-session-task-tag", "Done"],
+      ]);
+      expect(tag(row("Mine", { current: true }))).toEqual([
+        false,
+        ["span", "gp-session-task-tag", "Current"],
+      ]);
+      // One tag: that it is the session's own says more than that it is ticked.
+      expect(tag(row("Mine, ticked", { current: true, done: true }))).toEqual([
+        true,
+        ["span", "gp-session-task-tag", "Current"],
+      ]);
+    });
+
+    it("draws No task as one plain line", async () => {
+      const picker = await press(open());
+      expect(drawn(picker, null)).toEqual({
+        classes: ["suggestion-item", "gp-session-task-item"],
+        title: undefined,
+        parts: [["div", "gp-session-task-text", "", ["div", "gp-session-task-title", "No task"]]],
+      });
+    });
+
+    it("saves the picked row's task exactly: name with its tag, path and ID", async () => {
+      const own: SessionTask = { name: "As logged #task/old", path: "Gone.md", id: "old001" };
+      const other: SessionTask = { name: "Other #task/new", path: "Notes/New.md", id: undefined };
+      const rows = [row("As logged", { current: true }, own), row("Other", { done: true }, other)];
+      const d = open({ form: { ...FORM, task: own }, tasks: () => Promise.resolve(rows) });
+      const picker = await press(d);
+      picker.onChooseItem(rows[1]);
+      expect(d.taskTitle()).toBe("Other #task/new");
+      picker.onChooseItem(rows[0]);
+      d.button("Add").click?.();
+      const answer = await d.answer;
+      expect(answer).toEqual({ action: "save", form: { ...FORM, task: own } });
+      // The Current row hands back the line's own task, not a copy re-read from a note.
+      expect(answer?.action === "save" && answer.form.task).toBe(own);
+    });
+
+    describe("styles.css", () => {
+      const css = readFileSync(resolve(__dirname, "../styles.css"), "utf8");
+      const rule = (selector: string): string[] => {
+        // The last one: the detail line is also named in the rule it shares
+        // with the title, which comes first.
+        const at = css.lastIndexOf(`\n${selector} {\n`);
+        if (at === -1) throw new Error(`no rule ${selector}`);
+        const start = css.indexOf("{", at);
+        return css
+          .slice(start + 1, css.indexOf("}", start))
+          .split(";")
+          .map((d) => d.trim())
+          .filter((d) => d !== "");
+      };
+
+      it("lets the text column shrink beside the tag, and cuts both lines with an ellipsis", () => {
+        // Over app.css's .suggestion-item, so the row's own class is added to it.
+        expect(rule(".suggestion-item.gp-session-task-item")).toContain("display: flex");
+        // A flex item's automatic minimum width is its content's: without
+        // min-width: 0 a long name widens the row and no ellipsis appears.
+        expect(rule(".gp-session-task-text")).toEqual(["flex: 1 1 0", "min-width: 0"]);
+        expect(rule(".gp-session-task-title,\n.gp-session-task-detail")).toEqual([
+          "overflow: hidden",
+          "text-overflow: ellipsis",
+          "white-space: nowrap",
+        ]);
+        expect(rule(".gp-session-task-tag")).toContain("flex: 0 0 auto");
+      });
+
+      it("styles the second line and the tag muted, from the tokens", () => {
+        expect(rule(".gp-session-task-detail")).toEqual([
+          "margin-top: var(--gp-space-1)",
+          "color: var(--text-muted)",
+          "font-size: var(--gp-text-caption)",
+        ]);
+        const tag = rule(".gp-session-task-tag");
+        expect(tag).toContain("color: var(--text-muted)");
+        expect(tag).toContain("font-size: var(--gp-text-micro)");
+        expect(tag).toContain("border-radius: var(--gp-radius-pill)");
+      });
+    });
+  });
+
+  describe("a long task name (0.7.3: it made the dialog scroll sideways)", () => {
+    const LONG =
+      "Field study paper - Example draft - Rework the abstract, the introduction and the findings, then tighten every figure caption #task/research/example";
+    const task: SessionTask = { name: LONG, path: "Paper.md" };
+
+    it("puts the name in a box of its own inside the button, for the ellipsis", () => {
+      const d = open({ form: { ...FORM, task } });
+      expect(d.row("Task").settingEl.classes).toEqual(["gp-session-task-row"]);
+      expect(d.taskButton().classes).toEqual(["gp-session-task"]);
+      expect(d.taskButton().children.map((c) => [c.tag, c.classes])).toEqual([
+        ["span", ["gp-session-task-name"]],
+      ]);
+      // The text is the span's alone: text of the button's own would sit
+      // outside the box that cuts it.
+      expect(d.taskButton().text).toBe("");
+      expect(d.field("Task").buttonText).toBeUndefined();
+    });
+
+    it("shows the name without its tags, and gives the whole logged name on hover", () => {
+      const d = open({ form: { ...FORM, task } });
+      expect(d.taskName()).toEqual([LONG.replace(" #task/research/example", "")]);
+      expect(d.taskTitle()).toBe(LONG);
+      // `title` only: an aria-label would replace the name the button shows.
+      expect(Object.keys(d.taskButton().attrs)).toEqual(["title"]);
+    });
+
+    it("saves the name as it was logged, tag and all, picked or untouched", async () => {
+      const d = open({ form: { ...FORM, task } });
+      d.button("Add").click?.();
+      await expect(d.answer).resolves.toEqual({ action: "save", form: { ...FORM, task } });
+    });
+
+    describe("styles.css", () => {
+      const css = readFileSync(resolve(__dirname, "../styles.css"), "utf8");
+      const rule = (selector: string): string[] => {
+        const at = css.indexOf(`\n${selector} {\n`);
+        if (at === -1) throw new Error(`no rule ${selector}`);
+        const open = css.indexOf("{", at);
+        return css
+          .slice(open + 1, css.indexOf("}", open))
+          .split(";")
+          .map((d) => d.trim())
+          .filter((d) => d !== "");
+      };
+
+      it("lets the control column and the button shrink, and stops the button at the column", () => {
+        // app.css: `.setting-item-control { flex: 1 1 auto }` and a flex
+        // item's automatic minimum width is its content's, here one unbroken
+        // line (`button { white-space: nowrap }`).
+        const control = rule(".gp-session-task-row > .setting-item-control");
+        expect(control).toContain("min-width: 0");
+        expect(control).toContain("flex: 1 1 0");
+        const button = rule(
+          ".gp-session-task-row > .setting-item-control > button.gp-session-task"
+        );
+        expect(button).toContain("min-width: 0");
+        expect(button).toContain("max-width: 100%");
+      });
+
+      it("keeps the Task label at its own width", () => {
+        expect(rule(".gp-session-task-row > .setting-item-info")).toEqual(["flex: 0 0 auto"]);
+      });
+
+      it("cuts the name on one line with an ellipsis", () => {
+        expect(rule(".gp-session-task-name")).toEqual([
+          "min-width: 0",
+          "overflow: hidden",
+          "text-overflow: ellipsis",
+          "white-space: nowrap",
+        ]);
+      });
+    });
   });
 
   it("still opens the picker when the tasks cannot be read", async () => {
@@ -178,12 +670,16 @@ describe("the session dialog", () => {
     expect(picker?.getItems()).toEqual([null]);
   });
 
-  it("offers Delete to a logged session only, styled destructive", async () => {
-    const buttons = (d: ReturnType<typeof open>) =>
-      d.rows[d.rows.length - 1].components.map((c) => c.buttonText);
-    expect(buttons(open())).toEqual(["Cancel", "Add"]);
+  it("offers Delete to a logged session only, styled destructive, on its own side", async () => {
+    const last = (d: ReturnType<typeof open>) => d.rows[d.rows.length - 1];
+    const buttons = (d: ReturnType<typeof open>) => last(d).components.map((c) => c.buttonText);
+    const added = open();
+    expect(buttons(added)).toEqual(["Cancel", "Add"]);
+    expect(last(added).settingEl.classes).toEqual(["gp-session-buttons"]);
     const d = open({ canDelete: true, submitText: "Save" });
-    expect(buttons(d)).toEqual(["Cancel", "Delete", "Save"]);
+    // First, so styles.css's margin puts it alone at the left.
+    expect(buttons(d)).toEqual(["Delete", "Cancel", "Save"]);
+    expect(last(d).settingEl.classes).toEqual(["gp-session-buttons", "gp-session-has-delete"]);
     expect(d.button("Delete").destructive).toBe(true);
     expect(d.button("Save").cta).toBe(true);
     d.button("Delete").click?.();
@@ -499,120 +995,5 @@ describe("the focus note box in the session dialog", () => {
   });
 });
 
-describe("picking a logged session", () => {
-  const day = (hour: string) =>
-    `- 🍅 Focus [Task:: No Task] [Start:: 2026-10-02 ${hour}:00:00] [End:: 2026-10-02 ${hour}:25:00] [Scheduled:: 1500] [Pauses:: []] [Total:: 1500] [Status:: finished] [Type:: focus] [Overtime:: 0]`;
-  const OCT_2 = loggedLines(`${day("09")}\n${day("11")}\n`);
-  const OCT_1 = loggedLines(`${day("08").replace(/2026-10-02/g, "2026-10-01")}\n`);
-
-  /** Until every pending read has landed. */
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-  function pickOn(
-    logs: Record<string, LoggedLine[] | null>,
-    read: (date: string) => Promise<LoggedLine[] | null> = (date) =>
-      Promise.resolve(logs[date] ?? null)
-  ) {
-    const asked: string[] = [];
-    const picked: [string, LoggedLine][] = [];
-    new PickSessionModal({} as App, {
-      date: "2026-10-02",
-      sessionsOn: (date) => {
-        asked.push(date);
-        return read(date);
-      },
-      describe: (line) => `at ${String(line.index)}`,
-      pick: (date, line) => {
-        picked.push([date, line]);
-      },
-    }).open();
-    const modal = Modal.opened;
-    if (!modal) throw new Error("the list did not open");
-    const dateBox = modal.contentEl.settings[0].components[0];
-    const list = modal.contentEl.children[0];
-    const rows = () => list.settings.map((row) => row.name);
-    return { modal, dateBox, list, rows, asked, picked };
-  }
-
-  it("opens on its date and lists that day's sessions", async () => {
-    const p = pickOn({ "2026-10-02": OCT_2 });
-    expect(p.dateBox.value).toBe("2026-10-02");
-    await settle();
-    expect(p.asked).toEqual(["2026-10-02"]);
-    expect(p.rows()).toEqual(["at 0", "at 1"]);
-    expect(p.list.settings.map((row) => row.components[0].buttonText)).toEqual(["Edit", "Edit"]);
-  });
-
-  it("says so for a day with no log, or no sessions in it", async () => {
-    const none = pickOn({});
-    await settle();
-    expect(none.rows()).toEqual([]);
-    expect(none.list.paragraphs).toEqual(["No sessions logged on 2026-10-02."]);
-    const empty = pickOn({ "2026-10-02": [] });
-    await settle();
-    expect(empty.list.paragraphs).toEqual(["No sessions logged on 2026-10-02."]);
-  });
-
-  it("follows the date box once it holds a whole date, and only then", async () => {
-    const p = pickOn({ "2026-10-02": OCT_2, "2026-10-01": OCT_1 });
-    await settle();
-    for (const partial of ["2026-10-0", "2026-10-011", "x2026-10-01", "10/01/2026", "2026-1-01"]) {
-      p.dateBox.change?.(partial as never);
-    }
-    await settle();
-    expect(p.asked).toEqual(["2026-10-02"]);
-    expect(p.rows()).toEqual(["at 0", "at 1"]);
-    // Spaces around a whole date are not part of it.
-    p.dateBox.change?.(" 2026-10-01 " as never);
-    await settle();
-    expect(p.asked).toEqual(["2026-10-02", "2026-10-01"]);
-    expect(p.rows()).toEqual(["at 0"]);
-    expect(p.list.paragraphs).toEqual([]);
-  });
-
-  it("shows the date typed last, whichever day's log is read first", async () => {
-    const waiting = new Map<string, (lines: LoggedLine[] | null) => void>();
-    const p = pickOn(
-      {},
-      (date) =>
-        new Promise((resolve) => {
-          waiting.set(date, resolve);
-        })
-    );
-    p.dateBox.change?.("2026-10-01" as never);
-    // The opening day's read lands after the newer one.
-    waiting.get("2026-10-01")?.(OCT_1);
-    await settle();
-    waiting.get("2026-10-02")?.(OCT_2);
-    await settle();
-    expect(p.rows()).toEqual(["at 0"]);
-  });
-
-  it("says a day's log couldn't be opened, instead of leaving the last day listed", async () => {
-    const p = pickOn({ "2026-10-02": OCT_2 }, (date) =>
-      date === "2026-10-01"
-        ? Promise.reject(new Error("locked"))
-        : Promise.resolve(date === "2026-10-02" ? OCT_2 : null)
-    );
-    await settle();
-    expect(p.rows()).toEqual(["at 0", "at 1"]);
-    p.dateBox.change?.("2026-10-01" as never);
-    await settle();
-    expect(p.rows()).toEqual([]);
-    expect(p.list.paragraphs).toEqual(["The log for 2026-10-01 couldn't be opened."]);
-    // The next day that reads lists as usual.
-    p.dateBox.change?.("2026-10-02" as never);
-    await settle();
-    expect(p.rows()).toEqual(["at 0", "at 1"]);
-    expect(p.list.paragraphs).toEqual([]);
-  });
-
-  it("closes and hands over the line picked, with its day", async () => {
-    const p = pickOn({ "2026-10-02": OCT_2 });
-    await settle();
-    p.list.settings[1].components[0].click?.();
-    expect(p.picked).toEqual([["2026-10-02", OCT_2[1]]]);
-    // Closed: a read landing now writes into nothing.
-    expect(p.modal.contentEl.settings).toEqual([]);
-  });
-});
+// "Picking a logged session" (PickSessionModal) went in 0.7.3: Review sessions
+// (reviewModal.ts) lists a day's sessions; tests/reviewModal.test.ts holds it.

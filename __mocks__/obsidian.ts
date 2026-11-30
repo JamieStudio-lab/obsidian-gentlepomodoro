@@ -158,6 +158,62 @@ export class FuzzySuggestModal<T> {
   onChooseItem(_item: T, _evt?: unknown): void {}
 }
 export class WorkspaceLeaf {}
+
+/** A menu item as the stub records it (0.7.3, Review sessions' row menu). */
+export interface StubMenuItem {
+  title: string;
+  icon: string | null;
+  warning: boolean;
+  click: (() => void) | null;
+}
+
+/**
+ * Enough of Obsidian's Menu for a dialog to build one and a test to read and
+ * press its items. `last` is the menu shown last; `native` what
+ * setUseNativeMenu was given.
+ */
+export class Menu {
+  static last: Menu | null = null;
+  readonly items: StubMenuItem[] = [];
+  native = true;
+  shownAt: unknown = null;
+  setUseNativeMenu(useNative: boolean): this {
+    this.native = useNative;
+    return this;
+  }
+  addItem(cb: (item: unknown) => unknown): this {
+    const rec: StubMenuItem = { title: "", icon: null, warning: false, click: null };
+    const item = {
+      setTitle: (title: string) => ((rec.title = title), item),
+      setIcon: (icon: string | null) => ((rec.icon = icon), item),
+      setWarning: (warning: boolean) => ((rec.warning = warning), item),
+      setSection: () => item,
+      onClick: (click: () => void) => ((rec.click = click), item),
+    };
+    cb(item);
+    this.items.push(rec);
+    return this;
+  }
+  showAtMouseEvent(evt: unknown): this {
+    this.shownAt = evt;
+    Menu.last = this;
+    return this;
+  }
+  showAtPosition(position: unknown): this {
+    this.shownAt = position;
+    Menu.last = this;
+    return this;
+  }
+  /** onHide's callbacks, run by hide() as Obsidian's menu runs them when it closes. */
+  readonly hideCallbacks: (() => unknown)[] = [];
+  onHide(callback: () => unknown): void {
+    this.hideCallbacks.push(callback);
+  }
+  hide(): this {
+    for (const callback of this.hideCallbacks) callback();
+    return this;
+  }
+}
 /**
  * Desktop by default, and MUTABLE on purpose: a test that needs the mobile
  * app flips a field and puts it back. Only the fields the plugin reads.
@@ -271,6 +327,8 @@ export interface RecordedComponent {
   cta?: boolean;
   change?: (value: never) => void;
   click?: () => void;
+  /** A button's own element (ButtonComponent.buttonEl), for what is built on it. */
+  el?: StubEl;
 }
 
 function component(kind: RecordedComponent["kind"]): RecordedComponent {
@@ -323,8 +381,16 @@ class DropdownStub {
 
 class ButtonStub {
   // markDestructive probes for this by name, so it has to exist to be found.
-  readonly buttonEl = {} as HTMLElement;
-  constructor(readonly rec: RecordedComponent) {}
+  readonly buttonEl: StubEl & HTMLElement;
+  constructor(readonly rec: RecordedComponent) {
+    const el = stubEl("", "button");
+    rec.el = el;
+    this.buttonEl = el as StubEl & HTMLElement;
+  }
+  setClass(cls: string): this {
+    this.buttonEl.addClass(cls);
+    return this;
+  }
   setButtonText(text: string): this {
     this.rec.buttonText = text;
     return this;
@@ -389,6 +455,18 @@ export interface StubEl {
   createDiv: (cls?: string | StubElInfo) => StubEl;
   createEl: (tag: string, info?: StubElInfo) => StubEl;
   createSpan: (info?: StubElInfo) => StubEl;
+  /** Node.createSvg: an element like any other, its tag the SVG one. */
+  createSvg: (
+    tag: string,
+    info?: { cls?: string | string[]; attr?: Record<string, string | number | boolean | null> }
+  ) => StubEl;
+  /** The inline style: only custom properties are ever written (setProperty). */
+  style: {
+    props: Record<string, string>;
+    setProperty: (name: string, value: string) => void;
+    removeProperty: (name: string) => void;
+    getPropertyValue: (name: string) => string;
+  };
   setText: (text: string) => void;
   setAttr: (name: string, value: string) => void;
   getAttribute: (name: string) => string | null;
@@ -409,6 +487,13 @@ export interface StubEl {
   ) => void;
   /** Node.contains: this element or one inside it. */
   contains: (node: unknown) => boolean;
+  /** Element.classList over `classes`, for code that reads it (slotMotion.ts). */
+  classList: {
+    contains: (c: string) => boolean;
+    toggle: (c: string, on: boolean) => void;
+    add: (c: string) => void;
+    remove: (c: string) => void;
+  };
   /** The icon setIcon put on it. */
   icon?: string;
   empty: () => void;
@@ -512,6 +597,12 @@ export function stubEl(cls = "", tag = "div"): StubEl {
       }
       return false;
     },
+    classList: {
+      contains: (c: string) => el.classes.includes(c),
+      toggle: (c: string, on: boolean) => el.toggleClass(c, on),
+      add: (c: string) => el.toggleClass(c, true),
+      remove: (c: string) => el.toggleClass(c, false),
+    },
     addClass: (c: string) => el.classes.push(c),
     toggleClass: (c: string, on: boolean) => {
       const at = el.classes.indexOf(c);
@@ -521,6 +612,22 @@ export function stubEl(cls = "", tag = "div"): StubEl {
     createDiv: (c: string | StubElInfo = "") => make("div", typeof c === "string" ? { cls: c } : c),
     createEl: (tagName: string, info?: StubElInfo) => make(tagName, info),
     createSpan: (info?: StubElInfo) => make("span", info),
+    createSvg: (tagName, info) => {
+      const cls = info?.cls;
+      const attr: Record<string, string> = {};
+      for (const [k, v] of Object.entries(info?.attr ?? {})) attr[k] = String(v);
+      return make(tagName, { cls: Array.isArray(cls) ? cls.join(" ") : cls, attr });
+    },
+    style: {
+      props: {},
+      setProperty: (name: string, value: string) => {
+        el.style.props[name] = value;
+      },
+      removeProperty: (name: string) => {
+        delete el.style.props[name];
+      },
+      getPropertyValue: (name: string) => el.style.props[name] ?? "",
+    },
     setText: (t: string) => {
       el.text = t;
     },

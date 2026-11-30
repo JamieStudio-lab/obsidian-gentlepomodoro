@@ -18,7 +18,9 @@ import {
   idTaskDone,
   incrementPomodoroCount,
   isPathGone,
+  joinLinesForWrite,
   linkedLineIndex,
+  splitLinesForWrite,
   pathAfterMove,
   taskCreatedDate,
   taskIdOf,
@@ -895,13 +897,15 @@ export class TimerEngine {
       // Atomic read-modify-write: `process` locks the file, so a concurrent
       // sync/plugin write can't be clobbered between our read and write.
       await this.plugin.app.vault.process(file, (content) => {
-        const lines = content.split("\n");
+        // A note with Windows line endings: matched without its "\r", written
+        // back with it (the picker lists its tasks, so they must count too).
+        const { lines, cr } = splitLinesForWrite(content);
         const index = linkedLineIndex(lines, link.id, link.lineText);
         if (index === -1) return content;
 
         lines[index] = incrementPomodoroCount(lines[index]);
         counted = lines[index].match(TASK_LINE_REGEX)?.[2] ?? "";
-        return lines.join("\n");
+        return joinLinesForWrite(lines, cr);
       });
     } catch (e) {
       logger.warn("Failed to increment task pomodoro count", e);

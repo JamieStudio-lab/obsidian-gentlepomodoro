@@ -21,6 +21,10 @@ import {
   noteIsDirty,
   noteTime,
   readFocusNoteState,
+  FOCUS_NOTE_CLOSE_LABEL,
+  LAST_NOTE_EDIT_LABEL,
+  LAST_NOTE_EMPTY_LABEL,
+  LAST_NOTE_REVIEW_LABEL,
   type FileNoteLine,
   type FocusNoteHost,
   type FocusNoteTarget,
@@ -297,6 +301,107 @@ function host(enabled = true) {
     },
   };
 }
+
+describe("FocusNoteStore.closeCard / openCard — the panel's ✕ and pencil (0.7.3)", () => {
+  it("closes the card and keeps the session, the draft and the saved note", async () => {
+    const c = host();
+    const store = new FocusNoteStore(c.h);
+    store.ended(target());
+    store.setDraft("smile", "went well");
+    void store.save(target(), { face: "smile", text: "went well" });
+    await c.settle("saved");
+    store.setDraft("smile", "went well, and more typed");
+    const saved = store.saved;
+    store.closeCard();
+    expect(store.cardOpen).toBe(false);
+    expect(store.target).toEqual(target());
+    expect(store.draft).toEqual({ face: "smile", text: "went well, and more typed" });
+    expect(store.saved).toEqual(saved);
+    // Words not saved, and still nothing said: the pencil brings them back.
+    expect(c.notices).toEqual([]);
+  });
+
+  it("is kept on this device, and tells the cards without a reseed", () => {
+    const c = host();
+    const store = new FocusNoteStore(c.h);
+    store.ended(target());
+    const changes: boolean[] = [];
+    store.onChange((change) => changes.push(change.reseed));
+    store.closeCard();
+    expect(changes).toEqual([false]);
+    expect(readFocusNoteState(c.storage.load(FOCUS_NOTE_KEY)).cardOpen).toBe(false);
+    store.openCard();
+    expect(changes).toEqual([false, false]);
+    expect(readFocusNoteState(c.storage.load(FOCUS_NOTE_KEY)).cardOpen).toBe(true);
+    // A reload shows what was left.
+    expect(new FocusNoteStore(c.h).cardOpen).toBe(true);
+  });
+
+  it("does nothing when the card is closed already, or there is no session", () => {
+    const c = host();
+    const store = new FocusNoteStore(c.h);
+    const changes: boolean[] = [];
+    store.onChange((change) => changes.push(change.reseed));
+    store.closeCard();
+    store.openCard();
+    expect(store.cardOpen).toBe(false);
+    expect(c.storage.load(FOCUS_NOTE_KEY)).toBeNull();
+    expect(changes).toEqual([]);
+    store.ended(target());
+    store.closeCard();
+    changes.length = 0;
+    store.closeCard();
+    expect(changes).toEqual([]);
+    store.openCard();
+    changes.length = 0;
+    store.openCard();
+    expect(changes).toEqual([]);
+  });
+
+  it("opens again on the draft as it was, which it never touches", () => {
+    const c = host();
+    const store = new FocusNoteStore(c.h);
+    store.ended(target());
+    store.setDraft("meh", "half a thought");
+    store.closeCard();
+    store.openCard();
+    expect(store.cardOpen).toBe(true);
+    expect(store.draft).toEqual({ face: "meh", text: "half a thought" });
+    expect(store.target).toEqual(target());
+  });
+
+  it("a close then a focus start says nothing at all: the card was not showing", () => {
+    const c = host();
+    const store = new FocusNoteStore(c.h);
+    store.ended(target());
+    store.setDraft(null, "unsaved words");
+    store.closeCard();
+    store.focusStarted();
+    expect(c.notices).toEqual([]);
+    expect(store.draft).toEqual({ face: null, text: "unsaved words" });
+    // Reopened and then a start: said once, as a showing card always is.
+    store.openCard();
+    store.focusStarted();
+    expect(c.notices).toEqual([UNSAVED_NOTE_NOTICE]);
+  });
+
+  it("an end still opens the card for the new session after a close", () => {
+    const c = host();
+    const store = new FocusNoteStore(c.h);
+    store.ended(target());
+    store.closeCard();
+    store.ended(target({ sessionId: OTHER }));
+    expect(store.cardOpen).toBe(true);
+    expect(store.target?.sessionId).toBe(OTHER);
+  });
+
+  it("names its buttons and the row's label", () => {
+    expect(FOCUS_NOTE_CLOSE_LABEL).toBe("Close");
+    expect(LAST_NOTE_EDIT_LABEL).toBe("Note for the last session");
+    expect(LAST_NOTE_REVIEW_LABEL).toBe("Review sessions");
+    expect(LAST_NOTE_EMPTY_LABEL).toBe("Focus notes");
+  });
+});
 
 describe("FocusNoteStore", () => {
   it("opens an empty card on a counted focus end, and keeps it until a focus starts", () => {
@@ -1225,21 +1330,43 @@ describe("main.ts wires the focus note", () => {
     expect(onload.indexOf('id: "open-todays-log"')).toBeLessThan(at);
   });
 
+  const choose = callbackBody(
+    main,
+    "private async chooseFocusNoteSession(stillWanted: () => boolean): Promise<boolean> {"
+  );
+
   it("opens one dialog at a time, held among the session dialogs unload closes", () => {
     const open = callbackBody(main, "async openFocusNote(): Promise<void> {");
     expect(open.trim().startsWith("if (this.focusNoteDialog) return;")).toBe(true);
     expect(open).toContain(
-      "const dialog = new FocusNoteModal(this.app, store, this.sessionDialogs, () => { if (this.focusNoteDialog === dialog) this.focusNoteDialog = null; });"
+      "const chosen = await this.chooseFocusNoteSession(() => !this.unloaded && !this.focusNoteDialog); if (!chosen) return;"
+    );
+    expect(open).toContain(
+      "const dialog = new FocusNoteModal(this.app, this.focusNotes, this.sessionDialogs, () => { if (this.focusNoteDialog === dialog) this.focusNoteDialog = null; });"
     );
     expect(open.indexOf("this.focusNoteDialog = dialog;")).toBeLessThan(
       open.indexOf("dialog.open();")
     );
-    expect(open).toContain("new Notice(NO_SESSION_NOTICE);");
-    expect(open).toContain("store.adopt(choice.target, choice.saved);");
+    expect(choose).toContain(
+      'if (choice.kind === "none") { new Notice(NO_SESSION_NOTICE); return false; }'
+    );
+    expect(choose).toContain("store.adopt(choice.target, choice.saved);");
+    // Asked after each read: a dialog opened, or the plugin unloaded, meanwhile.
+    expect(choose.match(/if \(!stillWanted\(\)\) return false;/g)).toHaveLength(2);
+  });
+
+  it("reopens the panel card for the session the command would choose (0.7.3)", () => {
+    const reopen = callbackBody(main, "async reopenFocusNoteCard(): Promise<boolean> {");
+    expect(reopen).toContain(
+      "if (!this.settings.focusNoteEnabled) { new Notice(FOCUS_NOTE_OFF_NOTICE); return false; }"
+    );
+    expect(reopen).toContain(
+      "const chosen = await this.chooseFocusNoteSession(() => !this.unloaded); if (!chosen) return false; this.focusNotes.openCard(); return true;"
+    );
   });
 
   it("chooses among today's and yesterday's sessions, as the log names its days", () => {
-    const open = callbackBody(main, "async openFocusNote(): Promise<void> {");
+    const open = choose;
     expect(open).toContain(
       "days: [logicalDate(moment(), dayStartHour), logicalDateBefore(moment(), dayStartHour, 1)], dayOf: (ms) => logicalDate(moment(ms), dayStartHour),"
     );

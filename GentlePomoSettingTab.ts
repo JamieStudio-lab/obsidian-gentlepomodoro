@@ -131,6 +131,7 @@ import {
   sameLogFolder,
 } from "./logFolder";
 import type { GentlePomoSettings } from "./types";
+import { REVIEW_SETTING_DESC, REVIEW_TITLE } from "./reviewSessions";
 import {
   validateMusicUrl,
   parseYouTubeUrl,
@@ -190,6 +191,9 @@ const LONG_SESSION_DESC =
 export const OPEN_LOG_NAME = "Open today's log";
 const OPEN_LOG_DESC =
   "Opens today's log file. Also in the status bar's menu, and on phones and tablets behind today's total in the timer panel.";
+// 0.7.3: the day-by-day list that replaced "Fix a logged session".
+export const REVIEW_SESSIONS_NAME = REVIEW_TITLE;
+const REVIEW_SESSIONS_DESC = REVIEW_SETTING_DESC;
 export const CHECK_LOG_NAME = "Check log";
 const CHECK_LOG_DESC =
   "Counts lines in the old format and anything that looks wrong, changing nothing. Details are in the developer console.";
@@ -1812,6 +1816,14 @@ export class GentlePomoSettingTab extends PluginSettingTab {
                   void this.plugin.openTodayLog();
                 },
                 buttonText: "Open",
+              },
+              {
+                name: REVIEW_SESSIONS_NAME,
+                desc: REVIEW_SESSIONS_DESC,
+                action: () => {
+                  this.plugin.reviewSessions();
+                },
+                buttonText: "Review",
               },
               {
                 name: CHECK_LOG_NAME,

@@ -1,5 +1,5 @@
 import { FuzzySuggestModal, Modal, Setting, setIcon } from "obsidian";
-import type { App, DropdownComponent, TextComponent } from "obsidian";
+import type { App, DropdownComponent, FuzzyMatch, TextComponent } from "obsidian";
 import { markDestructive } from "./confirmModal";
 import { FACE_LABELS, FOCUS_NOTE_PROMPTS, NOTE_DRAFT_MAX } from "./focusNote";
 import {
@@ -25,20 +25,22 @@ import {
 import { logger } from "./logger";
 import {
   SESSION_KIND_OPTIONS,
+  SESSION_NO_TASK_TEXT,
   SESSION_STATUS_OPTIONS,
+  SESSION_TASK_CURRENT_TAG,
+  SESSION_TASK_DONE_TAG,
+  sessionTaskDetail,
   sessionTaskLabel,
-  type LoggedLine,
+  sessionTaskSearchText,
+  sessionTaskTitle,
   type SessionForm,
   type SessionKind,
   type SessionStatus,
   type SessionTask,
+  type SessionTaskChoice,
 } from "./logEditor";
 
-/** A task the dialog can pick, with the text the picker lists it by. */
-export interface SessionTaskChoice {
-  task: SessionTask;
-  label: string;
-}
+export type { SessionTaskChoice };
 
 export interface SessionFormOptions {
   title: string;
@@ -47,19 +49,28 @@ export interface SessionFormOptions {
   submitText: string;
   /** Offer Delete (a logged session). */
   canDelete: boolean;
-  /** The tasks to pick from, read when the picker opens. */
-  tasks: () => Promise<SessionTaskChoice[]>;
+  /** The tasks to pick from, read when the Task button is pressed, for the
+   *  values the form holds then (a copy: its Date decides which finished
+   *  tasks are offered). */
+  tasks: (form: SessionForm) => Promise<SessionTaskChoice[]>;
   /** Why these values cannot be saved, or null. Checked before the dialog closes. */
   check: (form: SessionForm) => string | null;
   /** One plain line in place of the focus note box, for a focus that can't take a note. */
   noteHint?: string;
+  /** "Ends 10:25" for these values, or null to show nothing (logEditor's formEndText). */
+  endText?: (form: SessionForm) => string | null;
 }
+
+/** The Status row's one rule. */
+export const SKIPPED_STATUS_DESC = "A skipped focus doesn't count toward the daily goal.";
+/** Under the date, start and minutes: what the minutes count. */
+export const ACTIVE_MINUTES_RULE = "Active minutes leave out pauses.";
 
 export type SessionFormAnswer = { action: "save"; form: SessionForm } | { action: "delete" } | null;
 
 /**
- * The session dialog for "Add a session" and "Fix a logged session" (0.6.9,
- * C6). Resolves with the values on Save, "delete" on Delete — the caller asks
+ * The session dialog for "Add a session" and "Edit session" (0.6.9, C6;
+ * opened from a row of Review sessions since 0.7.3). Resolves with the values on Save, "delete" on Delete — the caller asks
  * before deleting — and null on every other way out, Esc and a click outside
  * included, so the promise always settles.
  */
@@ -75,6 +86,10 @@ class SessionFormModal extends Modal {
   private problemEl: HTMLElement | null = null;
   /** The focus note box and its hint: only a focus has either. */
   private readonly noteParts: HTMLElement[] = [];
+  /** The rows only a focus has (syncKind). */
+  private taskRow: Setting | null = null;
+  private statusRow: Setting | null = null;
+  private endEl: HTMLElement | null = null;
 
   constructor(
     app: App,
@@ -87,68 +102,50 @@ class SessionFormModal extends Modal {
 
   override onOpen(): void {
     const form = this.form;
+    // For styles.css's placement of the close ✕ on the title's line.
+    this.modalEl.addClass("gp-session-modal");
     this.titleEl.setText(this.options.title);
 
     new Setting(this.contentEl).setName("Kind").addDropdown((dropdown) => {
       for (const option of SESSION_KIND_OPTIONS) dropdown.addOption(option.value, option.label);
       dropdown.setValue(form.kind).onChange((value) => {
         form.kind = value as SessionKind;
-        this.syncNoteParts();
+        this.syncKind();
       });
     });
-    new Setting(this.contentEl)
-      .setName("Task")
-      .setDesc("Breaks are logged without one.")
-      .addButton((button) => {
-        button.setButtonText(sessionTaskLabel(form.task)).onClick(() => {
-          void this.options
-            .tasks()
-            // A note that cannot be read leaves the list short, not the dialog stuck.
-            .catch((e: unknown) => {
-              logger.warn("Could not list the tasks for the session dialog", e);
-              return [];
-            })
-            .then((tasks) => {
-              new SessionTaskModal(this.app, tasks, (task) => {
-                form.task = task;
-                button.setButtonText(sessionTaskLabel(task));
-              }).open();
-            });
-        });
+    this.taskRow = new Setting(this.contentEl).setName("Task").addButton((button) => {
+      // The name sits in a span of its own: a button is a flex box, and only
+      // a box inside it can cut its text with an ellipsis (styles.css). The
+      // whole name, as logged, is the hover text; `title`, so the button's
+      // accessible name stays the text it shows (DESIGN.md entry 9).
+      button.setClass("gp-session-task");
+      const name = button.buttonEl.createSpan({ cls: "gp-session-task-name" });
+      const show = (task: SessionTask | null) => {
+        name.setText(sessionTaskLabel(task));
+        button.buttonEl.setAttr("title", sessionTaskTitle(task));
+      };
+      show(form.task);
+      button.onClick(() => {
+        void this.options
+          .tasks({ ...form })
+          // A note that cannot be read leaves the list short, not the dialog stuck.
+          .catch((e: unknown) => {
+            logger.warn("Could not list the tasks for the session dialog", e);
+            return [];
+          })
+          .then((tasks) => {
+            new SessionTaskModal(this.app, tasks, (task) => {
+              form.task = task;
+              show(task);
+            }).open();
+          });
       });
-    new Setting(this.contentEl)
-      .setName("Date")
-      .setDesc("The day the session started.")
-      .addText((text) =>
-        text
-          .setPlaceholder("2026-10-02")
-          .setValue(form.date)
-          .onChange((value) => {
-            form.date = value;
-          })
-      );
-    new Setting(this.contentEl)
-      .setName("Start time")
-      .setDesc("24-hour clock.")
-      .addText((text) =>
-        text
-          .setPlaceholder("09:30")
-          .setValue(form.time)
-          .onChange((value) => {
-            form.time = value;
-          })
-      );
-    new Setting(this.contentEl)
-      .setName("Active minutes")
-      .setDesc("The time spent, not counting pauses.")
-      .addText((text) =>
-        text.setValue(form.minutes).onChange((value) => {
-          form.minutes = value;
-        })
-      );
-    new Setting(this.contentEl)
+    });
+    this.taskRow.settingEl.addClass("gp-session-task-row");
+    this.buildTimes();
+    this.statusRow = new Setting(this.contentEl)
       .setName("Status")
-      .setDesc("A skipped focus doesn't count toward the daily goal. Breaks have none.")
+      .setDesc(SKIPPED_STATUS_DESC)
       .addDropdown((dropdown) => {
         for (const option of SESSION_STATUS_OPTIONS) dropdown.addOption(option.value, option.label);
         dropdown.setValue(form.status).onChange((value) => {
@@ -158,15 +155,14 @@ class SessionFormModal extends Modal {
 
     if (form.note !== undefined) this.buildNoteBox(form.note);
     if (this.options.noteHint !== undefined) this.buildNoteHint(this.options.noteHint);
-    this.syncNoteParts();
+    this.syncKind();
 
     this.problemEl = this.contentEl.createDiv("gp-setting-note");
-    const buttons = new Setting(this.contentEl).addButton((button) =>
-      button.setButtonText("Cancel").onClick(() => {
-        this.close();
-      })
-    );
+    // Delete first, on its own side (styles.css pushes the rest to the right).
+    const buttons = new Setting(this.contentEl);
+    buttons.settingEl.addClass("gp-session-buttons");
     if (this.options.canDelete) {
+      buttons.settingEl.addClass("gp-session-has-delete");
       buttons.addButton((button) => {
         button.setButtonText("Delete").onClick(() => {
           this.answer = { action: "delete" };
@@ -176,6 +172,11 @@ class SessionFormModal extends Modal {
       });
     }
     buttons.addButton((button) =>
+      button.setButtonText("Cancel").onClick(() => {
+        this.close();
+      })
+    );
+    buttons.addButton((button) =>
       button
         .setButtonText(this.options.submitText)
         .setCta()
@@ -183,6 +184,70 @@ class SessionFormModal extends Modal {
           this.submit();
         })
     );
+  }
+
+  /**
+   * Date, start and active minutes on one line (a phone stacks them), each
+   * with its label above, and the end the values give under them. The date
+   * and time boxes are the system's pickers: their values are what the form
+   * held as typed text — a date box's value is always YYYY-MM-DD in 0-9, and
+   * a time box with no `step` gives HH:MM on a 24-hour clock whatever clock
+   * it shows — so logEditor gets the same strings as before. A logged line's
+   * seconds are never in the form: a move is the difference between the
+   * time the dialog opened with and the time saved (editedLine), so an
+   * untouched start is copied as written, seconds and all.
+   */
+  private buildTimes(): void {
+    const form = this.form;
+    const row = this.contentEl.createDiv("gp-session-times");
+    const field = (label: string, attr: Record<string, string>, value: string) => {
+      const wrap = row.createEl("label", { cls: "gp-session-field" });
+      wrap.createSpan({ cls: "gp-session-field-label", text: label });
+      const input = wrap.createEl("input", { cls: "gp-session-input", attr });
+      input.value = value;
+      return input;
+    };
+    const date = field("Date", { type: "date" }, form.date);
+    const time = field("Start", { type: "time" }, form.time);
+    const minutes = field(
+      "Active minutes",
+      { type: "text", inputmode: "numeric", autocomplete: "off" },
+      form.minutes
+    );
+    const note = this.contentEl.createDiv("gp-session-times-note");
+    const end = note.createSpan({ cls: "gp-session-end", attr: { "aria-live": "polite" } });
+    note.createSpan({ cls: "gp-session-rule", text: ACTIVE_MINUTES_RULE });
+    this.endEl = end;
+
+    const listen = (input: HTMLElement, set: (value: string) => void) => {
+      input.addEventListener("input", () => {
+        set((input as HTMLInputElement).value);
+        this.syncEnd();
+      });
+    };
+    listen(date, (value) => (form.date = value));
+    listen(time, (value) => (form.time = value));
+    listen(minutes, (value) => (form.minutes = value));
+    this.syncEnd();
+  }
+
+  /** "Ends 10:25" from the values as they stand, or nothing (options.endText). */
+  private syncEnd(): void {
+    let text: string | null = null;
+    try {
+      text = this.options.endText?.(this.form) ?? null;
+    } catch (e: unknown) {
+      logger.warn("Could not work out the session's end", e);
+    }
+    this.endEl?.setText(text ?? "");
+  }
+
+  /** A break has no task and no status: those rows, and the note, hide. */
+  private syncKind(): void {
+    const focus = this.form.kind === "focus";
+    this.taskRow?.settingEl.toggleClass("gp-hidden", !focus);
+    this.statusRow?.settingEl.toggleClass("gp-hidden", !focus);
+    for (const part of this.noteParts) part.toggleClass("gp-hidden", !focus);
   }
 
   /** The Save button, and Mod+Enter in the note box. */
@@ -267,17 +332,18 @@ class SessionFormModal extends Modal {
     return part;
   }
 
-  private syncNoteParts(): void {
-    for (const part of this.noteParts) part.toggleClass("gp-hidden", this.form.kind !== "focus");
-  }
-
   override onClose(): void {
     this.contentEl.empty();
     this.resolveAnswer(this.answer);
   }
 }
 
-/** The dialog's task picker: "No task", then the tasks the timer's picker would list. */
+/**
+ * The dialog's task picker: "No task", then the rows logEditor's
+ * sessionTaskChoices gives, in its order. A row is the task's text over its
+ * note's name and date, with a "Current" or "Done" tag at the right; typing
+ * matches the text and the note's name.
+ */
 class SessionTaskModal extends FuzzySuggestModal<SessionTaskChoice | null> {
   constructor(
     app: App,
@@ -293,96 +359,35 @@ class SessionTaskModal extends FuzzySuggestModal<SessionTaskChoice | null> {
   }
 
   override getItemText(choice: SessionTaskChoice | null): string {
-    return choice === null ? "No task" : choice.label;
+    return sessionTaskSearchText(choice);
+  }
+
+  override renderSuggestion(match: FuzzyMatch<SessionTaskChoice | null>, el: HTMLElement): void {
+    const choice = match.item;
+    el.addClass("gp-session-task-item");
+    const text = el.createDiv("gp-session-task-text");
+    const title = text.createDiv("gp-session-task-title");
+    if (choice === null) {
+      title.setText(SESSION_NO_TASK_TEXT);
+      return;
+    }
+    title.setText(choice.label);
+    // The whole text, which the row may cut short. `title`, so the row's
+    // accessible name stays the text it shows (DESIGN.md entry 9).
+    el.setAttr("title", choice.task.name);
+    const detail = sessionTaskDetail(choice);
+    if (detail !== "") text.createDiv({ cls: "gp-session-task-detail", text: detail });
+    if (choice.done) el.addClass("is-done");
+    const tag = choice.current
+      ? SESSION_TASK_CURRENT_TAG
+      : choice.done
+        ? SESSION_TASK_DONE_TAG
+        : null;
+    if (tag !== null) el.createSpan({ cls: "gp-session-task-tag", text: tag });
   }
 
   override onChooseItem(choice: SessionTaskChoice | null): void {
     this.choose(choice === null ? null : choice.task);
-  }
-}
-
-export interface PickSessionOptions {
-  /** The day the list opens on, YYYY-MM-DD. */
-  date: string;
-  /** That day's session lines, or null when it has no log. */
-  sessionsOn: (date: string) => Promise<LoggedLine[] | null>;
-  describe: (line: LoggedLine) => string;
-  pick: (date: string, line: LoggedLine) => void;
-}
-
-/**
- * "Fix a logged session", step one: a day, and its sessions to choose from.
- * The list follows the date box once it holds a whole date.
- */
-export class PickSessionModal extends Modal {
-  private listEl: HTMLElement | null = null;
-  // A newer date typed while a day's log was being read wins.
-  private generation = 0;
-
-  constructor(
-    app: App,
-    private readonly options: PickSessionOptions
-  ) {
-    super(app);
-  }
-
-  override onOpen(): void {
-    this.titleEl.setText("Fix a logged session");
-    new Setting(this.contentEl)
-      .setName("Date")
-      .setDesc("The day's log to open.")
-      .addText((text) =>
-        text
-          .setPlaceholder("2026-10-02")
-          .setValue(this.options.date)
-          .onChange((value) => {
-            const date = value.trim();
-            if (/^\d{4}-\d{2}-\d{2}$/.test(date)) void this.show(date);
-          })
-      );
-    this.listEl = this.contentEl.createDiv();
-    void this.show(this.options.date);
-  }
-
-  private async show(date: string): Promise<void> {
-    const generation = ++this.generation;
-    // A read that fails (a file still syncing, a locked file) must say so: show
-    // runs with `void`, so a rejection here would leave the list blank, or
-    // still showing the day typed before, with nothing said.
-    let lines: LoggedLine[] | null;
-    let failed = false;
-    try {
-      lines = await this.options.sessionsOn(date);
-    } catch (e) {
-      logger.warn(`Could not read the log for ${date}`, e);
-      lines = null;
-      failed = true;
-    }
-    const list = this.listEl;
-    if (generation !== this.generation || list === null) return;
-    list.empty();
-    if (failed) {
-      list.createEl("p", { text: `The log for ${date} couldn't be opened.` });
-      return;
-    }
-    if (lines === null || lines.length === 0) {
-      list.createEl("p", { text: `No sessions logged on ${date}.` });
-      return;
-    }
-    for (const line of lines) {
-      new Setting(list).setName(this.options.describe(line)).addButton((button) =>
-        button.setButtonText("Edit").onClick(() => {
-          this.close();
-          this.options.pick(date, line);
-        })
-      );
-    }
-  }
-
-  override onClose(): void {
-    this.generation++;
-    this.listEl = null;
-    this.contentEl.empty();
   }
 }
 
@@ -422,6 +427,7 @@ class ExportFormModal extends Modal {
 
   override onOpen(): void {
     const form = this.form;
+    this.modalEl.addClass("gp-session-modal");
     this.titleEl.setText("Export sessions");
     let days: DropdownComponent | null = null;
     let fromText: TextComponent | null = null;

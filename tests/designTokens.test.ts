@@ -125,8 +125,16 @@ const expectFixture = (name: string, actual: string): void => {
  * GentlePomoView sets the first three on `.gp-timer-visual` (see the sky-phase
  * block in its timer listener); main.ts sets `--gp-goal` on the status bar
  * item (updateStatusBar) — today's goal as 0..1, the ring's only input.
+ * reviewModal.ts sets `--gp-review-progress` (0..1) on each logged day of
+ * Review sessions' calendar, its month bars and its legend's sample ring.
  */
-const PUBLISHED_FROM_TS = ["--gp-progress", "--gp-dusk-opacity", "--gp-night-opacity", "--gp-goal"];
+const PUBLISHED_FROM_TS = [
+  "--gp-progress",
+  "--gp-dusk-opacity",
+  "--gp-night-opacity",
+  "--gp-goal",
+  "--gp-review-progress",
+];
 
 describe("token hygiene", () => {
   it("declares every custom property it reads", () => {
@@ -619,6 +627,8 @@ describe("raw values outside the scale", () => {
             "--gp-control-gap",
             "--gp-icon-btn-size",
             "--gp-icon-svg-size",
+            // the ghost icon button's touch size (0.7.3), in the touch tier
+            "--gp-ghost-btn-size",
             "--gp-orb-warm",
             "--gp-orb-cool",
             // Frosted glass 2's rim tokens, declared on .gp-timer-shape
@@ -659,6 +669,15 @@ describe("raw values outside the scale", () => {
             "--gp-caption-fade",
             "--gp-caption-delay",
             "--gp-name-fade",
+            // Review sessions' calendar (0.7.3): its cell size (40px on
+            // touch) and the rings' two ends, restated on .theme-dark
+            // .gp-review like the status bar's accents; the ring's ink is
+            // declared on the cells that carry --gp-review-progress, where
+            // that number resolves.
+            "--gp-review-cell",
+            "--gp-review-ring-start",
+            "--gp-review-ring-end",
+            "--gp-review-ring-ink",
           ].includes(t)
       );
     expect([...new Set(stray)], "declare it in :root, or list it as a scoped exception").toEqual(
@@ -1806,6 +1825,273 @@ describe("the focus note's card and the segmented buttons out-rank app.css (0.7.
     expect(declOf(rule, "margin-top")).toBe("0");
     for (const sel of rule.sel.split(", ")) {
       expect(compare(specificity(sel), specificity(".gp-note")), sel).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("Review sessions, the session form and the ghost icon buttons (0.7.3)", () => {
+  // DESIGN.md entries 16 to 19, and Components. Text checks, like the rest:
+  // each holds a rule that reads as a tidy-up target and is load-bearing.
+  const review = readFileSync(resolve(root, "reviewModal.ts"), "utf8");
+  const EDGE = "var(--size-4-4, var(--gp-space-7))";
+  const RING = "var(--gp-focus-ring-width) solid var(--gp-focus-ring-color)";
+  const TOUCH = "body.is-mobile, body.is-tablet";
+
+  it("sticks the dialog's top block and footer to the scroller's very edge", () => {
+    // Chromium sticks a box INSIDE the scroller's padding, and the rows showed
+    // through that strip: both offsets are the modal's padding, negative, and
+    // both blocks paint the dialog's own ground.
+    const top = ruleNamed(".gp-review-top");
+    expect(declOf(top, "position")).toBe("sticky");
+    expect(declOf(top, "top")).toBe(`calc(-1 * ${EDGE})`);
+    expect(declOf(top, "background-color")).toBe("var(--modal-background)");
+    const footer = ruleNamed(".gp-review-footer");
+    expect(declOf(footer, "position")).toBe("sticky");
+    expect(declOf(footer, "bottom")).toBe(`calc(-1 * ${EDGE})`);
+    // What the footer reaches down by, it gives back at the end of the list.
+    expect(declOf(footer, "margin-bottom")).toBe(`calc(-1 * ${EDGE})`);
+    expect(declOf(footer, "padding-bottom")).toBe(EDGE);
+    expect(declOf(footer, "background-color")).toBe("var(--modal-background)");
+    // The calendar hangs from the top block, so it covers the rows and the footer.
+    expect(Number(declOf(top, "z-index"))).toBeGreaterThan(Number(declOf(footer, "z-index")));
+  });
+
+  it("fades a row's quiet controls with opacity only, and shows them wherever nothing hovers", () => {
+    const QUIET = ".gp-review .gp-review-row .gp-review-quiet";
+    const base = ruleNamed(QUIET);
+    expect(declOf(base, "opacity")).toBe("0");
+    // Opacity only: they stay in the tab order, and a focused one shows its row's.
+    expect(base.body).not.toMatch(/display|visibility|pointer-events/);
+    const shown = ruleNamed(
+      [":hover", ":focus-within", ".is-editing", ".is-menu-open"]
+        .map((state) => `.gp-review .gp-review-row${state} .gp-review-quiet`)
+        .join(", ")
+    );
+    expect(declOf(shown, "opacity")).toBe("1");
+    expect(shown.index).toBeGreaterThan(base.index);
+    // A pointer that cannot hover, and the mobile app: always shown, by rules
+    // that out-rank the base whatever the order.
+    const noHover = styleRules.filter(
+      (r) => r.context.join("|") === "@media (hover: none)" && /gp-review-quiet/.test(r.sel)
+    );
+    expect(noHover).toHaveLength(1);
+    expect(declOf(noHover[0], "opacity")).toBe("1");
+    expect(compare(specificity(noHover[0].sel), specificity(QUIET))).toBeGreaterThan(0);
+    const touch = ruleNamed(
+      `body.is-mobile ${QUIET}, body.is-tablet ${QUIET}`.replace(/\s+/g, " ")
+    );
+    expect(declOf(touch, "opacity")).toBe("1");
+    // Reduced motion: the base selector exactly, and after it (rule 4).
+    const reduce = ruleNamed(QUIET, REDUCE);
+    expect(declOf(reduce, "transition")).toBe("none");
+    expect(reduce.index).toBeGreaterThan(base.index);
+  });
+
+  it("keeps room for the open calendar by a class the dialog sets, never :has()", () => {
+    const frame = ruleNamed(".gp-review.is-calendar-open .gp-review-frame");
+    expect(declOf(frame, "min-height")).toMatch(/^\d+px$/);
+    expect(review).toContain('"is-calendar-open"');
+    expect(stripped).not.toMatch(/:has\(/);
+  });
+
+  it("lets the session form's Task button shrink inside its row", () => {
+    // app.css gives every button `white-space: nowrap` and lets the control
+    // column grow to its content: a long task name made the dialog scroll
+    // sideways. Each link of the chain may shrink, and the name is cut.
+    const control = ruleNamed(".gp-session-task-row > .setting-item-control");
+    expect(declOf(control, "min-width")).toBe("0");
+    expect(declOf(control, "flex")).toBe("1 1 0");
+    const button = ruleNamed(
+      ".gp-session-task-row > .setting-item-control > button.gp-session-task"
+    );
+    expect(declOf(button, "min-width")).toBe("0");
+    expect(declOf(button, "max-width")).toBe("100%");
+    const name = ruleNamed(".gp-session-task-name");
+    expect(declOf(name, "min-width")).toBe("0");
+    expect(declOf(name, "overflow")).toBe("hidden");
+    expect(declOf(name, "text-overflow")).toBe("ellipsis");
+    expect(declOf(name, "white-space")).toBe("nowrap");
+    // Delete alone at the left: the margin is on the first button, only when
+    // the row has a Delete.
+    const first = ruleNamed(
+      ".gp-session-buttons.gp-session-has-delete > .setting-item-control > button:first-child"
+    );
+    expect(declOf(first, "margin-inline-end")).toBe("auto");
+  });
+
+  it("sizes every ghost icon button from one token, 28px and 36px on touch", () => {
+    expect(tokenBlock).toMatch(/^ {2}--gp-ghost-btn-size: 28px;$/m);
+    expect(declOf(ruleNamed(TOUCH), "--gp-ghost-btn-size")).toBe("36px");
+    const SIZE = "var(--gp-ghost-btn-size)";
+    for (const sel of [
+      ".gp-last-note .gp-last-note-tools button.gp-last-note-btn",
+      ".gp-note .gp-note-title-row button.gp-note-close",
+      ".gp-review button.clickable-icon",
+    ]) {
+      const rule = ruleNamed(sel);
+      expect(declOf(rule, "width"), sel).toBe(SIZE);
+      expect(declOf(rule, "height"), sel).toBe(SIZE);
+      expect(declOf(rule, "padding"), sel).toBe("0");
+      expect(declOf(rule, "border-radius"), sel).toBe("var(--gp-radius-pill)");
+    }
+    // No rule sizes one by hand: a raw 28px or 36px there is the two-shapes
+    // split this token closed (the dialog's were 28×24 rounded squares).
+    const byHand = styleRules.filter(
+      (r) =>
+        /gp-last-note-btn|gp-note-close|\.gp-review button\.clickable-icon/.test(r.sel) &&
+        !/svg/.test(r.sel) &&
+        /(?:^|;)\s*(?:min-)?(?:width|height)\s*:\s*\d/.test(r.body)
+    );
+    expect(byHand.map((r) => r.sel)).toEqual([]);
+  });
+
+  it("puts the plugin's ring on every button the Review dialog builds", () => {
+    // Half the dialog showed the accent ring and half Obsidian's grey halo:
+    // the icon buttons and "Add a session" were in no focus rule.
+    // The class list as written, a template's `${…}` parts aside: the names
+    // that start each word. (The calendar's day button takes its class from a
+    // variable; it is named outright below.)
+    const built = [...review.matchAll(/createEl\("button",\s*\{\s*cls:\s*[`"]([^`"]+)[`"]/g)]
+      .map((m) =>
+        m[1]
+          .replace(/\$\{[^}]*\}/g, " ")
+          .split(/\s+/)
+          .map((word) => /^[a-z][\w-]*/.exec(word)?.[0] ?? "")
+          .filter(Boolean)
+      )
+      .filter((classes) => classes.length > 0);
+    built.push(["gp-review-cal-day"]);
+    expect(built.length).toBeGreaterThanOrEqual(15);
+    const focus = styleRules.filter((r) => r.context.length === 0 && /:focus-visible/.test(r.sel));
+    const ringed = (cls: string): boolean =>
+      focus.some(
+        (r) =>
+          declOf(r, "outline") === RING &&
+          r.sel.split(", ").some((sel) => namesClass(sel, cls) && sel.endsWith(":focus-visible"))
+      );
+    for (const classes of built) {
+      // An icon button is ringed as Obsidian's .clickable-icon; the editor's
+      // faces, Cancel and Save by the focus note's own rules (entry 15),
+      // which name the face, .gp-note-save and .gp-note-clear.
+      const names = classes.includes("clickable-icon") ? ["clickable-icon"] : classes;
+      expect(names.some(ringed), classes.join(" ")).toBe(true);
+    }
+    // And each puts its button's resting shadow back, over app.css's halo.
+    const icons = ruleNamed(".gp-review button.clickable-icon:focus-visible");
+    expect(declOf(icons, "box-shadow")).toBe("none");
+    expect(
+      compare(specificity(icons.sel), specificity(".clickable-icon:focus-visible"))
+    ).toBeGreaterThan(0);
+    const add = ruleNamed(".gp-review .gp-review-footer button.gp-review-add:focus-visible");
+    expect(declOf(add, "box-shadow")).toBe("var(--input-shadow)");
+  });
+
+  it("gives the dialog's two text buttons one look, and keeps the underline for a link in a sentence", () => {
+    const latest = ruleNamed(".gp-review .gp-review-bar button.gp-review-latest");
+    const openLog = ruleNamed(".gp-review .gp-review-footer button.gp-review-open-log");
+    for (const prop of [
+      "height",
+      "padding",
+      "border-radius",
+      "background-color",
+      "color",
+      "font-size",
+    ]) {
+      expect(declOf(openLog, prop), prop).toBe(declOf(latest, prop));
+      expect(declOf(latest, prop), prop).toBeDefined();
+    }
+    for (const sel of [latest.sel, openLog.sel]) {
+      const hover = ruleNamed(`${sel}:hover`);
+      expect(declOf(hover, "background-color"), sel).toBe("var(--background-modifier-hover)");
+      expect(hover.body, sel).not.toMatch(/text-decoration/);
+    }
+    expect(
+      declOf(
+        ruleNamed(".gp-review .gp-review-warning button.gp-review-fix:hover"),
+        "text-decoration"
+      )
+    ).toBe("underline");
+  });
+  it("draws one face picker, round chips, wherever a note is edited", () => {
+    // Until 0.7.3's consistency pass the card and the session form picked a
+    // face from three wide slabs and the Review dialog from round chips.
+    const FACE = ".gp-note .gp-note-faces button.gp-note-face";
+    const base = ruleNamed(FACE);
+    for (const prop of ["width", "height", "min-width"]) expect(declOf(base, prop)).toBe("32px");
+    expect(declOf(base, "border-radius")).toBe("var(--gp-radius-pill)");
+    expect(declOf(base, "background-color")).toBe("var(--background-modifier-hover)");
+    expect(declOf(base, "box-shadow")).toBe("none");
+    // The resting look has no shadow, so focus puts none back (entry 15).
+    expect(declOf(ruleNamed(`${FACE}:focus-visible`), "box-shadow")).toBe("none");
+    const faces = ruleNamed(".gp-note-faces");
+    expect(declOf(faces, "grid-template-columns")).toBe("repeat(3, auto)");
+    expect(declOf(faces, "justify-content")).toBe("start");
+    const touch = ruleNamed(`body.is-mobile ${FACE}, body.is-tablet ${FACE}`);
+    for (const prop of ["width", "height", "min-width"]) expect(declOf(touch, prop)).toBe("36px");
+    // A 20px face with the WebKit floor, at either size.
+    for (const rule of [
+      ruleNamed(`${FACE} svg`),
+      ruleNamed(`body.is-mobile ${FACE} svg.svg-icon, body.is-tablet ${FACE} svg.svg-icon`),
+    ]) {
+      for (const prop of ["width", "height", "min-width", "min-height"])
+        expect(declOf(rule, prop), rule.sel).toBe("20px");
+      expect(declOf(rule, "flex-shrink"), rule.sel).toBe("0");
+    }
+  });
+
+  it("says where you are one way in the calendar, and labels in one ink", () => {
+    const fill = declOf(
+      ruleNamed(".gp-review .gp-review-cal-grid button.gp-review-cal-day.is-shown"),
+      "background-color"
+    );
+    expect(fill).toBe("var(--background-modifier-border)");
+    expect(
+      declOf(
+        ruleNamed(
+          '.gp-review .gp-review-cal-months button.gp-review-cal-month-cell[aria-current="true"]'
+        ),
+        "background-color"
+      )
+    ).toBe(fill);
+    const year = ruleNamed(
+      '.gp-review .gp-review-cal-years button.gp-review-cal-year[aria-pressed="true"]'
+    );
+    expect(declOf(year, "background-color")).toBe(fill);
+    expect(declOf(year, "color")).toBe("var(--text-normal)");
+    // Small-caps labels and hint lines: muted everywhere, the gear panel too.
+    for (const sel of [
+      ".gp-settings-section-label",
+      ".gp-settings-hint",
+      ".gp-task-group-header",
+      ".gp-note-title",
+      ".gp-note-hint",
+    ]) {
+      expect(declOf(ruleNamed(sel), "color"), sel).toBe("var(--text-muted)");
+    }
+  });
+  it("gives the only-way buttons of the Review dialog the 44px touch floor", () => {
+    // DESIGN.md, "Button sizes": 36px is for a button with another route to
+    // the same job. These three have none.
+    expect(tokenBlock).toMatch(/^ {2}--gp-tap-floor: 44px;$/m);
+    const FLOOR = "var(--gp-tap-floor)";
+    const both = (sel: string) => `body.is-mobile ${sel}, body.is-tablet ${sel}`;
+    const actions = ruleNamed(
+      both(".gp-note.gp-review-editor .gp-note-actions button.gp-note-btn")
+    );
+    expect(declOf(actions, "height")).toBe(FLOOR);
+    const MORE = ".gp-review .gp-review-row button.gp-review-more";
+    const EDIT = ".gp-review .gp-review-row button.gp-review-edit-note";
+    const icons = ruleNamed(`${both(MORE)}, ${both(EDIT)}`);
+    expect(declOf(icons, "width")).toBe(FLOOR);
+    expect(declOf(icons, "height")).toBe(FLOOR);
+    // Pulled back in, so a row is no taller for it.
+    expect(declOf(icons, "margin-block")).toMatch(/^calc\(-1 \* var\(--gp-space-\d\)\)$/);
+    // Over the ghost size the same buttons take from `.gp-review button.clickable-icon`.
+    for (const sel of icons.sel.split(", ")) {
+      expect(
+        compare(specificity(sel), specificity(".gp-review button.clickable-icon")),
+        sel
+      ).toBeGreaterThan(0);
     }
   });
 });

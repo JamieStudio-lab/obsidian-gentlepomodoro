@@ -578,11 +578,16 @@ describe("the view's Last time line", () => {
 
   it("hides while the card shows in this panel, and writes text only", () => {
     expect(paint).toContain("const cardShowing = store.target !== null && store.cardOpen;");
-    expect(paint).toMatch(/const found = [^;]*cardShowing \? null : this\.lastNote;/);
-    // Folded away in its slot with nothing to show; shown with the words
-    // written as it starts to show (slotMotion.ts).
+    // 0.7.3: the row shows whenever the focus note is on and the card is not
+    // showing — with or without a note to show.
+    expect(paint).toContain("const shown = this.plugin.settings.focusNoteEnabled && !cardShowing;");
     expect(paint).toContain(
-      'if (found === null) { if (part) part.hide(); else el.addClass("gp-hidden"); return; }'
+      "const found = !shown || this.lastNoteReadKey === null ? null : this.lastNote;"
+    );
+    // Folded away in its slot when not shown; shown with the words written
+    // as it starts to show (slotMotion.ts).
+    expect(paint).toContain(
+      'if (!shown) { this.lastNoteFocusEdit = false; if (part) part.hide(); else el.addClass("gp-hidden"); return; }'
     );
     expect(paint).toContain("if (part) { part.show(write); }");
     expect(paint).not.toMatch(/innerHTML|insertAdjacentHTML/);
@@ -624,6 +629,72 @@ describe("the view's Last time line", () => {
     expect(code).toContain("this.plugin.focusNotes.onChange(this.lastNoteListener);");
     expect(code).toContain(
       "this.register(() => this.plugin.focusNotes.offChange(this.lastNoteListener));"
+    );
+  });
+
+  it("keys the paint on whether it shows, and on the label when no note shows (0.7.3)", () => {
+    expect(paint).toContain(
+      'const key = JSON.stringify( !shown ? null : found === null ? ["label"] : [found.sessionId, found.start, found.daysAgo, found.day, found.note, today] );'
+    );
+  });
+
+  it("falls back to the plain label, with no chip and no words, when no note shows (0.7.3)", () => {
+    const write = squash(callbackBody(paint, "const write = () => {"));
+    expect(write).toContain(
+      'if (found === null) { whenEl.setText(LAST_NOTE_EMPTY_LABEL); faceEl.addClass("gp-hidden"); textEl.addClass("gp-hidden"); textEl.setText(""); textEl.removeAttribute("title"); }'
+    );
+    expect(write).toContain('el.toggleClass("gp-last-note-empty", found === null);');
+    // The day Review sessions opens on is the one whose words are written.
+    expect(write.startsWith("this.lastNoteShownDay = found === null ? null : found.day;")).toBe(
+      true
+    );
+  });
+
+  it("builds the pencil and the list once, icon-only, named by aria-label (0.7.3)", () => {
+    const code = squash(view);
+    expect(code).toContain(
+      'this.lastNoteEditBtn = lastNoteTools.createEl("button", { cls: "gp-last-note-btn gp-last-note-edit", attr: { type: "button", "aria-label": LAST_NOTE_EDIT_LABEL }, }); setIcon(this.lastNoteEditBtn, "pencil");'
+    );
+    expect(code).toContain(
+      'this.lastNoteReviewBtn = lastNoteTools.createEl("button", { cls: "gp-last-note-btn gp-last-note-review", attr: { type: "button", "aria-label": LAST_NOTE_REVIEW_LABEL }, }); setIcon(this.lastNoteReviewBtn, "list");'
+    );
+    // After the body: the words at the left, the buttons at the right.
+    expect(code.indexOf('this.lastNoteEl.createDiv("gp-last-note-tools")')).toBeGreaterThan(
+      code.indexOf('this.lastNoteEl.createDiv("gp-last-note-body")')
+    );
+    expect(view.match(/createEl\("button"/g)?.length).toBeGreaterThan(0);
+    expect(view.match(/gp-last-note-edit/g)).toHaveLength(1);
+    expect(view.match(/gp-last-note-review/g)).toHaveLength(1);
+  });
+
+  it("wires both buttons through one delegated listener on the row (0.7.3)", () => {
+    const code = squash(view);
+    expect(code.match(/this\.registerDomEvent\(this\.lastNoteEl, "click"/g)).toHaveLength(1);
+    expect(code).toContain(
+      "if (editBtn.contains(target)) this.editLastNote(); else if (reviewBtn.contains(target)) this.reviewLastNote();"
+    );
+    // Not inside the paint or the refresh, which run on the tick.
+    expect(paint).not.toContain("registerDomEvent");
+    expect(refresh).not.toContain("registerDomEvent");
+  });
+
+  it("the pencil reopens the card and puts the caret in its box; the list opens on the note's day", () => {
+    const edit = squash(callbackBody(view, "private editLastNote(): void {"));
+    expect(edit).toContain(
+      "void this.plugin.reopenFocusNoteCard().then( (opened) => { if (opened) this.focusNoteCard?.focusText(); }, () => undefined );"
+    );
+    const review = squash(callbackBody(view, "private reviewLastNote(): void {"));
+    expect(review).toBe(
+      "const day = this.lastNoteShownDay; this.plugin.reviewSessions(day === null ? undefined : { date: day });"
+    );
+  });
+
+  it("gives the focus to the pencil after the card's ✕, once the row shows (0.7.3)", () => {
+    const code = squash(view);
+    expect(code).toContain("onClose: () => { this.lastNoteFocusEdit = true; },");
+    const write = squash(callbackBody(paint, "const write = () => {"));
+    expect(write).toContain(
+      'if (this.lastNoteFocusEdit) { this.lastNoteFocusEdit = false; const editBtn = this.lastNoteEditBtn; queueMicrotask(() => { if (editBtn && !el.classList.contains("gp-hidden")) editBtn.focus(); }); }'
     );
   });
 
@@ -690,6 +761,10 @@ describe("the Last time line's styles", () => {
     );
     // Only beside a chip: words with no face are only as tall as their lines.
     expect(decl(".gp-last-note-body", "min-height")).toBeUndefined();
+    // The plain label (0.7.3) is as tall as the buttons, so it sits level.
+    expect(decl(".gp-last-note.gp-last-note-empty .gp-last-note-body", "min-height")).toBe(
+      decl(".gp-last-note .gp-last-note-tools button.gp-last-note-btn", "height")
+    );
     expect(decl(".gp-last-note-body", "justify-content")).toBe("center");
     // The markup it is written for: the chip, then the label and the words
     // inside the body.
@@ -733,6 +808,68 @@ describe("the Last time line's styles", () => {
       expect(sel.split(/[.:]/).filter(Boolean)).toHaveLength(1);
     }
     expect(decl(".gp-root .gp-hidden", "display")).toBe("none");
+  });
+
+  it("draws the two buttons as 28px round ghost icons, out-ranking app.css (0.7.3)", () => {
+    const btn = ".gp-last-note .gp-last-note-tools button.gp-last-note-btn";
+    // The size is the ghost icon button's token, shared with the card's ✕ and
+    // the Review sessions dialog's icon buttons (DESIGN.md, Components).
+    expect(decl(":root", "--gp-ghost-btn-size")).toBe("28px");
+    expect(decl(btn, "width")).toBe("var(--gp-ghost-btn-size)");
+    expect(decl(btn, "height")).toBe("var(--gp-ghost-btn-size)");
+    expect(decl(btn, "min-width")).toBe("var(--gp-ghost-btn-size)");
+    expect(decl(btn, "flex")).toBe("none");
+    expect(decl(btn, "border-radius")).toBe("var(--gp-radius-pill)");
+    expect(decl(btn, "background-color")).toBe("transparent");
+    expect(decl(btn, "box-shadow")).toBe("none");
+    expect(decl(btn, "color")).toBe("var(--text-muted)");
+    expect(decl(`${btn}:focus-visible`, "outline")).toBe(
+      "var(--gp-focus-ring-width) solid var(--gp-focus-ring-color)"
+    );
+    expect(decl(".gp-last-note-tools", "flex")).toBe("none");
+    // The body gives way, never the buttons.
+    expect(decl(".gp-last-note-body", "min-width")).toBe("0");
+    const svg = body(`${btn} svg`);
+    expect(svg).toMatch(/min-width:\s*16px/);
+    expect(svg).toMatch(/flex-shrink:\s*0/);
+    // At least (0,3,1): three classes and the element, over app.css's
+    // `.is-tablet button:not(.clickable-icon)` (0,2,1) — DESIGN.md entry 14.
+    for (const sel of [btn, ".gp-note .gp-note-title-row button.gp-note-close"]) {
+      expect(sel.match(/\.[\w-]+/g)).toHaveLength(3);
+      expect(sel).toMatch(/ button\./);
+    }
+    const close = ".gp-note .gp-note-title-row button.gp-note-close";
+    expect(decl(close, "width")).toBe("var(--gp-ghost-btn-size)");
+    expect(decl(close, "height")).toBe("var(--gp-ghost-btn-size)");
+    expect(decl(close, "background-color")).toBe("transparent");
+    expect(decl(close, "box-shadow")).toBe("none");
+    expect(decl(`${close}:focus-visible`, "outline")).toBe(
+      "var(--gp-focus-ring-width) solid var(--gp-focus-ring-color)"
+    );
+  });
+
+  it("makes the buttons and the ✕ 36px on a phone or tablet (0.7.3)", () => {
+    // One redefinition in the touch tier, for both body classes; no rule
+    // sets a ghost button's size by hand, which would leave one of them
+    // behind the next time the size moves.
+    const tier = rules.find((r) => r.sel.replace(/\s+/g, " ") === "body.is-mobile, body.is-tablet");
+    expect(tier?.body).toMatch(/--gp-ghost-btn-size:\s*36px;/);
+    const sized = rules.filter(
+      (r) =>
+        /gp-last-note-btn|gp-note-close/.test(r.sel) &&
+        /(^|[\s;{])(min-)?(width|height):/.test(r.body) &&
+        !/svg/.test(r.sel)
+    );
+    expect(sized.length).toBeGreaterThan(0);
+    for (const r of sized) {
+      for (const m of r.body.matchAll(/(?:^|[\s;{])(?:min-)?(?:width|height):\s*([^;]+);/g)) {
+        expect(m[1], r.sel).toBe("var(--gp-ghost-btn-size)");
+      }
+    }
+    // The plain label stays level with them at either size.
+    expect(decl(".gp-last-note.gp-last-note-empty .gp-last-note-body", "min-height")).toBe(
+      "var(--gp-ghost-btn-size)"
+    );
   });
 
   it("is a touch larger on a phone or tablet", () => {

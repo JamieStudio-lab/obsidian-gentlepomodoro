@@ -863,6 +863,26 @@ describe("TimerEngine — the 🍅 counter on a task with no 🆔", () => {
     expect(vault.contents[PATH]).toBe(`${after}\nNext line\n`);
   });
 
+  it("counts a task in a note with Windows line endings, and keeps every \\r (review round 2)", async () => {
+    // loadTasks lists a CRLF note's tasks since 0.7.3, so the counter must
+    // find them too: matched without the \r, written back with it.
+    const { vault, timer } = counting("- [ ] Write docs ⏳ 2026-10-01\r\n- [ ] Other\r\n");
+    link(timer, "- [ ] Write docs ⏳ 2026-10-01");
+
+    await focusSession(timer);
+
+    expect(vault.contents[PATH]).toBe("- [ ] Write docs 🍅 1 ⏳ 2026-10-01\r\n- [ ] Other\r\n");
+  });
+
+  it("counts a 🆔 task in a CRLF note (review round 2)", async () => {
+    const { vault, timer } = counting("- [ ] Write docs 🆔 abc123 ⏳ 2026-10-01\r\n");
+    timer.setTask("Write docs", PATH, "abc123", "Write docs 🆔 abc123 ⏳ 2026-10-01");
+
+    await focusSession(timer);
+
+    expect(vault.contents[PATH]).toBe("- [ ] Write docs 🍅 1 🆔 abc123 ⏳ 2026-10-01\r\n");
+  });
+
   it("still unlinks a task ticked during the session, after counting it", async () => {
     // handleFinished counts FIRST and checks for completion second, on purpose,
     // so a task finished mid-session still gets its 🍅. The count's own write

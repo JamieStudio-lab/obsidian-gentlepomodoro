@@ -121,6 +121,23 @@ export function resolveTaskScope(
 }
 
 /**
+ * Where the session dialog's task list reads (0.7.3). With a tasks folder
+ * set, always that folder: "Current note" and "Open notes" mean whatever
+ * happens to be in front when the dialog opens, which is rarely the note a
+ * session from last week was about. With no folder there is nothing steadier
+ * to read, so the configured source stands, as the timer panel's picker has
+ * it. The panel's picker itself never calls this.
+ */
+export function sessionTaskScope(
+  workspace: ScopeWorkspace,
+  source: TaskSource,
+  tasksPath: string
+): TaskScope {
+  if (tasksPath.trim() !== "") return { kind: "folder", tasksPath };
+  return resolveTaskScope(workspace, source, tasksPath);
+}
+
+/**
  * A comparable identity for a resolved scope.
  *
  * Newline-delimited because the members are file paths: every other printable

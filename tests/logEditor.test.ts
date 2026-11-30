@@ -12,6 +12,7 @@ import {
   describeLoggedLine,
   editedLine,
   findLoggedLine,
+  formEndText,
   formFromLine,
   insertSessionLine,
   loggedLines,
@@ -20,6 +21,7 @@ import {
   replaceSessionLine,
   sessionFromForm,
   sessionTaskLabel,
+  sessionTaskTitle,
   type LoggedLine,
   type SessionForm,
 } from "../logEditor";
@@ -32,6 +34,15 @@ import {
   setSessionNote,
   type FocusNote,
 } from "../logLine";
+import {
+  DONE_TASK_WINDOW_DAYS,
+  doneTaskWindow,
+  sessionTaskChoices,
+  sessionTaskDetail,
+  sessionTaskSearchText,
+  type SessionTask as PickedTask,
+} from "../logEditor";
+import type { TaskItem } from "../types";
 import type { MomentLike } from "../momentTypes";
 import { offsetAt } from "./logTail";
 
@@ -172,9 +183,18 @@ describe("a new session from the dialog", () => {
     expect(lineFor({ time: "17:35" })).not.toMatch(/^refused/);
   });
 
-  it("names no task 'No task' on the dialog's button, and a task by its name", () => {
+  it("names no task 'No task' on the dialog's button, and a task without its tags", () => {
     expect(sessionTaskLabel(null)).toBe("No task");
-    expect(sessionTaskLabel({ name: "Write docs #task/develop/docs" })).toBe(
+    expect(sessionTaskLabel({ name: "Write docs #task/develop/docs" })).toBe("Write docs");
+    // A name that is only a tag is shown as it is, and a line logged without
+    // a task as the log says it (F36).
+    expect(sessionTaskLabel({ name: "#task/develop/docs" })).toBe("#task/develop/docs");
+    expect(sessionTaskLabel({ name: "No Task" })).toBe("No Task");
+  });
+
+  it("gives the whole logged name as the button's hover text, and none for no task", () => {
+    expect(sessionTaskTitle(null)).toBe("");
+    expect(sessionTaskTitle({ name: "Write docs #task/develop/docs" })).toBe(
       "Write docs #task/develop/docs"
     );
   });
@@ -1374,5 +1394,330 @@ describe.each([
       expect(loggedLines(twoPauses(3604))[0].start).toBe(firstPass);
       expect(time(edit(twoPauses(3604), { minutes: "90" }), "End")).toBe(`${hh(hour)}:30`);
     });
+
+    it("shows the dialog the End the edit writes (formEndText)", () => {
+      const text = line(start, end, 1500);
+      const logged = loggedLines(text)[0];
+      const initial = formFromLine(logged, toMoment);
+      if (!initial) throw new Error("unreadable");
+      const shown = (set: Partial<SessionForm>) =>
+        formEndText({ ...initial, ...set }, toMoment, { line: logged, initial });
+      const clock = (hhmm: string) =>
+        `Ends ${moment(`${date} ${hhmm}`, "YYYY-MM-DD HH:mm").format("LT")}`;
+      expect(shown({})).toBe(clock(end));
+      expect(shown({ time: moveTo })).toBe(clock(time(edit(text, { time: moveTo }), "End") ?? ""));
+      expect(shown({ time: moveTo })).toBe(clock(movedEnd));
+      expect(shown({ minutes: "30" })).toBe(
+        clock(time(edit(text, { minutes: "30" }), "End") ?? "")
+      );
+    });
   }
 );
+
+describe("the end the session dialog shows (formEndText, 0.7.3)", () => {
+  const clock = (h: number, m: number, d = 2) => moment(at(2026, 10, d, h, m)).format("LT");
+
+  it("is the start plus the minutes for a new session, as sessionFromForm writes it", () => {
+    expect(formEndText(form(), toMoment)).toBe(`Ends ${clock(9, 55)}`);
+    const built = add({ time: "23:50", minutes: "20" }, at(2026, 10, 4, 0, 0));
+    expect(built.ok && built.session.endTime.valueOf()).toBe(at(2026, 10, 3, 0, 10));
+    expect(formEndText(form({ time: "23:50", minutes: "20" }), toMoment)).toBe(
+      `Ends ${clock(0, 10, 3)} (+1 day)`
+    );
+  });
+
+  it("counts the days from the session's own day, not from today", () => {
+    // Long ago, past midnight: still "+1 day", never "today" arithmetic.
+    expect(
+      formEndText(form({ date: "2020-01-01", time: "23:00", minutes: "120" }), toMoment)
+    ).toMatch(/\(\+1 day\)$/);
+    expect(
+      formEndText(
+        form({ date: "2026-10-02", time: "00:00", minutes: String(MAX_SESSION_MINUTES) }),
+        toMoment
+      )
+    ).toBe(`Ends ${clock(0, 0, 3)} (+1 day)`);
+  });
+
+  it.each([
+    ["an empty date", { date: "" }],
+    ["a date that isn't one", { date: "2026-13-40" }],
+    ["an empty time", { time: "" }],
+    ["a time that isn't one", { time: "9.30" }],
+    ["no minutes", { minutes: "" }],
+    ["too few minutes", { minutes: "0" }],
+    ["too many minutes", { minutes: String(MAX_SESSION_MINUTES + 1) }],
+  ])("shows nothing for %s", (_name, set) => {
+    expect(formEndText(form(set), toMoment)).toBeNull();
+  });
+
+  describe("for a logged line, the End editedLine writes", () => {
+    // 09:00 to 09:35, paused 09:10 to 09:20: 25 minutes active.
+    const PAUSED =
+      '- 🍅 Focus [Task:: No Task] [Start:: 2026-10-02 09:00:00] [End:: 2026-10-02 09:35:00] [Scheduled:: 1500] [Pauses:: ["2026-10-02 09:10:00 - 2026-10-02 09:20:00"]] [Total:: 1500] [Status:: finished] [Type:: focus] [Overtime:: 0]';
+    const logged = loggedLines(PAUSED)[0];
+    const initial = formFromLine(logged, toMoment) as SessionForm;
+    const shown = (set: Partial<SessionForm>) =>
+      formEndText({ ...initial, ...set }, toMoment, { line: logged, initial });
+    const written = (set: Partial<SessionForm>) => {
+      const result = editedLine(
+        logged,
+        initial,
+        { ...initial, ...set },
+        { toMoment, nowMs: NOW, dayStartHour: 0, fileDate: "2026-10-02" }
+      );
+      const end =
+        result.kind === "ok"
+          ? parseLogLine(result.text)?.values.get("End")
+          : PAUSED.match(/End:: ([^\]]+)/)?.[1];
+      return `Ends ${moment(end, "YYYY-MM-DD HH:mm:ss").format("LT")}`;
+    };
+
+    it.each([
+      ["as it opened, its pause kept", {}, clock(9, 35)],
+      ["another task: the times stay", { status: "cancelled" as const }, clock(9, 35)],
+      ["moved, the pause with it", { time: "10:00" }, clock(10, 35)],
+      ["a new length: from the start, no pauses", { minutes: "30" }, clock(9, 30)],
+      ["moved and a new length", { time: "10:00", minutes: "30" }, clock(10, 30)],
+      ["the length typed as it was", { minutes: "025" }, clock(9, 35)],
+    ])("%s", (_name, set, expected) => {
+      expect(shown(set)).toBe(`Ends ${expected}`);
+      expect(shown(set)).toBe(written(set));
+    });
+
+    it("shows nothing for values the save would refuse", () => {
+      expect(shown({ time: "" })).toBeNull();
+      expect(shown({ minutes: "0" })).toBeNull();
+      // Left as it opened, a length the box couldn't take is not checked.
+      const short =
+        "- 🍅 Focus [Task:: No Task] [Start:: 2026-10-02 09:00:00] [End:: 2026-10-02 09:00:20] [Scheduled:: 1500] [Pauses:: []] [Total:: 20] [Status:: finished] [Type:: focus]";
+      const line = loggedLines(short)[0];
+      const opened = formFromLine(line, toMoment) as SessionForm;
+      expect(opened.minutes).toBe("0");
+      expect(formEndText(opened, toMoment, { line, initial: opened })).toBe(`Ends ${clock(9, 0)}`);
+    });
+
+    it("shows nothing when the line's own end can't be read", () => {
+      const noEnd =
+        "- 🍅 Focus [Task:: No Task] [Start:: 2026-10-02 09:00:00] [End:: later] [Scheduled:: 1500] [Pauses:: []] [Total:: 1500] [Status:: finished] [Type:: focus]";
+      const line = loggedLines(noEnd)[0];
+      const opened = formFromLine(line, toMoment) as SessionForm;
+      expect(formEndText(opened, toMoment, { line, initial: opened })).toBeNull();
+      // Moving it is refused (FORM_UNSAFE_MESSAGE), so nothing either.
+      expect(
+        formEndText({ ...opened, time: "10:00" }, toMoment, { line, initial: opened })
+      ).toBeNull();
+      // A new length is from its start, which is known.
+      expect(formEndText({ ...opened, minutes: "30" }, toMoment, { line, initial: opened })).toBe(
+        `Ends ${clock(9, 30)}`
+      );
+    });
+  });
+});
+
+describe("formEndText: review round 1 (0.7.3)", () => {
+  const clock = (h: number, m: number, d = 2) => moment(at(2026, 10, d, h, m)).format("LT");
+
+  it("counts the days from the moved start, not the line's old one", () => {
+    const text =
+      "- 🍅 Focus [Task:: No Task] [Start:: 2026-10-02 09:00:00] [End:: 2026-10-02 09:25:00] [Scheduled:: 1500] [Pauses:: []] [Total:: 1500] [Status:: finished] [Type:: focus]";
+    const line = loggedLines(text)[0];
+    const opened = formFromLine(line, toMoment) as SessionForm;
+    expect(
+      formEndText({ ...opened, date: "2026-10-03" }, toMoment, { line, initial: opened })
+    ).toBe(`Ends ${clock(9, 25, 3)}`);
+  });
+
+  it("says how many days when a session crosses two midnights", () => {
+    const text =
+      "- 🍅 Focus [Task:: No Task] [Start:: 2026-10-02 23:30:00] [End:: 2026-10-04 00:30:00] [Scheduled:: 1500] [Pauses:: []] [Total:: 90000] [Status:: finished] [Type:: focus]";
+    const line = loggedLines(text)[0];
+    const opened = formFromLine(line, toMoment) as SessionForm;
+    expect(formEndText(opened, toMoment, { line, initial: opened })).toBe(
+      `Ends ${clock(0, 30, 4)} (+2 days)`
+    );
+  });
+});
+
+describe("the session dialog's task rows (0.7.3)", () => {
+  /** A task line as loadTasks hands it over. */
+  const item = (path: string, text: string, set: Partial<TaskItem> = {}): TaskItem => {
+    const clean = text.replace(/\s*(?:[⏳📅✅]\s*\d{4}-\d{2}-\d{2}|🆔\s*\w+)/gu, "").trim();
+    return {
+      text,
+      cleanText: clean,
+      displayText: clean.replace(/\s*#\S+/gu, ""),
+      status: "todo",
+      path,
+      scheduled: /⏳\s*(\S+)/u.exec(text)?.[1] ?? null,
+      due: /📅\s*(\S+)/u.exec(text)?.[1] ?? null,
+      effectiveDateStr: null,
+      taskId: /🆔\s*(\w+)/u.exec(text)?.[1],
+      ...set,
+    };
+  };
+  const done = (path: string, text: string): TaskItem =>
+    item(path, text, { status: "done", doneDate: /✅\s*(\S+)/u.exec(text)?.[1] });
+
+  describe("doneTaskWindow", () => {
+    it("runs from the session's date to 30 days after it, by the calendar", () => {
+      expect(DONE_TASK_WINDOW_DAYS).toBe(30);
+      expect(doneTaskWindow("2026-10-02")).toEqual({ from: "2026-10-02", to: "2026-11-01" });
+      expect(doneTaskWindow("2026-12-15")).toEqual({ from: "2026-12-15", to: "2027-01-14" });
+      expect(doneTaskWindow("2028-02-01")).toEqual({ from: "2028-02-01", to: "2028-03-02" });
+      expect(doneTaskWindow(" ٢٠٢٦-١٠-٠٢ ")).toEqual({ from: "2026-10-02", to: "2026-11-01" });
+    });
+
+    it("is null for a Date that is not one", () => {
+      for (const bad of ["", "yesterday", "2026-10-2", "2026-02-31", "2026-13-01", "02/10/2026"]) {
+        expect(doneTaskWindow(bad)).toBeNull();
+      }
+    });
+  });
+
+  const OPEN = item("Projects/Garden.md", "Plant the tulips #task/garden ⏳ 2026-10-12 🆔 t9k2xq");
+  const DUE = item("Projects/Home.md", "Call the plumber #task/home 📅 2026-10-03");
+  const DONE = done("Projects/Home.md", "Sweep the porch #task/home ⏳ 2026-10-01 ✅ 2026-10-02");
+  const PLAIN = item("Inbox.md", "Buy stamps");
+
+  it("lists the tasks as loaded, each with the timer's own name, its note and its date", () => {
+    expect(sessionTaskChoices([OPEN, DUE, PLAIN, DONE], null, null)).toEqual([
+      {
+        // The name keeps its tag: the reviews take a session's area from it.
+        task: { name: "Plant the tulips #task/garden", path: "Projects/Garden.md", id: "t9k2xq" },
+        label: "Plant the tulips",
+        note: "Garden",
+        date: "scheduled 2026-10-12",
+        done: false,
+        current: false,
+      },
+      {
+        task: { name: "Call the plumber #task/home", path: "Projects/Home.md", id: undefined },
+        label: "Call the plumber",
+        note: "Home",
+        date: "due 2026-10-03",
+        done: false,
+        current: false,
+      },
+      {
+        task: { name: "Buy stamps", path: "Inbox.md", id: undefined },
+        label: "Buy stamps",
+        note: "Inbox",
+        date: "",
+        done: false,
+        current: false,
+      },
+      {
+        task: { name: "Sweep the porch #task/home", path: "Projects/Home.md", id: undefined },
+        label: "Sweep the porch",
+        note: "Home",
+        // The done date, not the day it was planned for.
+        date: "done 2026-10-02",
+        done: true,
+        current: false,
+      },
+    ]);
+  });
+
+  it("reads a row's second line and its search text from the note and the date", () => {
+    const [open, , plain] = sessionTaskChoices([OPEN, DUE, PLAIN], null, null);
+    expect(sessionTaskDetail(open)).toBe("Garden · scheduled 2026-10-12");
+    expect(sessionTaskDetail(plain)).toBe("Inbox");
+    expect(sessionTaskDetail({ ...plain, note: "" })).toBe("");
+    // Typing a note's name finds its tasks; the date is not searched.
+    expect(sessionTaskSearchText(open)).toBe("Plant the tulips Garden");
+    expect(sessionTaskSearchText({ ...plain, note: "" })).toBe("Buy stamps");
+    expect(sessionTaskSearchText(null)).toBe("No task");
+  });
+
+  describe("the session's own task", () => {
+    it("comes first, as the line has it, and is the very object the form holds", () => {
+      const current: PickedTask = { name: "Old name #task/home", path: "Projects/Home.md" };
+      const found = done("Projects/Home.md", "Old name, edited since #task/home ✅ 2026-09-01");
+      const choices = sessionTaskChoices([OPEN, DUE], current, found);
+      expect(choices.map((c) => [c.label, c.current])).toEqual([
+        ["Old name", true],
+        ["Plant the tulips", false],
+        ["Call the plumber", false],
+      ]);
+      // Picking it changes nothing on the line: name, path and ID as logged.
+      expect(choices[0].task).toBe(current);
+      expect(choices[0]).toMatchObject({ note: "Home", date: "done 2026-09-01", done: true });
+    });
+
+    it("is offered as logged when its note or its line is gone", () => {
+      const current: PickedTask = { name: "Gone #task/x", path: "Old/Gone note.md", id: "g0ne01" };
+      expect(sessionTaskChoices([OPEN], current, null)[0]).toEqual({
+        task: current,
+        label: "Gone",
+        note: "Gone note",
+        date: "",
+        done: false,
+        current: true,
+      });
+    });
+
+    it("is never listed twice: a 🆔 task by its ID", () => {
+      const current: PickedTask = { name: "Tulips, as logged", path: OPEN.path, id: "t9k2xq" };
+      const choices = sessionTaskChoices([OPEN, DUE], current, OPEN);
+      expect(choices.map((c) => c.label)).toEqual(["Tulips, as logged", "Call the plumber"]);
+    });
+
+    it("keeps another copy of a 🆔 task copied forward, and the same 🆔 in another note", () => {
+      const ticked = done(OPEN.path, "Plant the tulips, first try 🆔 t9k2xq ✅ 2026-10-02");
+      const elsewhere = item("Projects/Other.md", OPEN.text);
+      const current: PickedTask = {
+        name: "Plant the tulips, first try",
+        path: OPEN.path,
+        id: "t9k2xq",
+      };
+      const choices = sessionTaskChoices([OPEN, elsewhere, ticked], current, ticked);
+      expect(choices.map((c) => [c.label, c.note, c.current])).toEqual([
+        ["Plant the tulips, first try", "Garden", true],
+        ["Plant the tulips", "Garden", false],
+        ["Plant the tulips", "Other", false],
+      ]);
+    });
+
+    it("is never listed twice: a task without a 🆔 by its note and its line's key", () => {
+      // The line as loaded carries a count the found one lacks: one task (taskLineKey).
+      const counted = item(DUE.path, "Call the plumber #task/home 🍅 3 📅 2026-10-03");
+      const sameTextElsewhere = item("Projects/Flat.md", DUE.text);
+      const current: PickedTask = { name: "Call the plumber #task/home", path: DUE.path };
+      const choices = sessionTaskChoices([counted, sameTextElsewhere, PLAIN], current, DUE);
+      expect(choices.map((c) => [c.label, c.note, c.current])).toEqual([
+        ["Call the plumber", "Home", true],
+        ["Call the plumber", "Flat", false],
+        ["Buy stamps", "Inbox", false],
+      ]);
+    });
+
+    it("does not take a 🆔 task for one without, though their words agree", () => {
+      const withId = item(DUE.path, "Call the plumber #task/home 📅 2026-10-03 🆔 plm001");
+      const current: PickedTask = { name: "Call the plumber #task/home", path: DUE.path };
+      expect(sessionTaskChoices([withId], current, DUE)).toHaveLength(2);
+    });
+
+    it("with its line not found, drops only a listed line that would save the very same task", () => {
+      const current: PickedTask = { name: "Call the plumber #task/home", path: DUE.path };
+      const other = item(DUE.path, "Call the plumber back #task/home 📅 2026-10-03");
+      const withId = item(DUE.path, "Call the plumber #task/home 🆔 plm001");
+      const choices = sessionTaskChoices([DUE, other, withId], current, null);
+      expect(choices.map((c) => [c.task.name, c.task.id, c.current])).toEqual([
+        ["Call the plumber #task/home", undefined, true],
+        ["Call the plumber back #task/home", undefined, false],
+        ["Call the plumber #task/home", "plm001", false],
+      ]);
+    });
+
+    it("has no row of its own for a line logged without a task", () => {
+      // No path is no task, whatever the name says (F36): the picker's first row is that.
+      for (const unlinked of [{ name: "No Task" }, { name: "Thinking, typed by hand" }, null]) {
+        expect(sessionTaskChoices([PLAIN], unlinked, null).map((c) => c.current)).toEqual([false]);
+      }
+      // A task that is NAMED "No Task" is linked, and has its row.
+      const named = sessionTaskChoices([], { name: "No Task", path: "Inbox.md" }, null);
+      expect(named.map((c) => [c.label, c.note, c.current])).toEqual([["No Task", "Inbox", true]]);
+    });
+  });
+});

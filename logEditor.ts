@@ -13,6 +13,8 @@
  */
 import { MIN_SESSION_SECONDS, NO_TASK_LABEL } from "./constants";
 import { noteFromInput } from "./focusNote";
+import { lineHasLoggedName, linkedTaskDisplayName, taskLineKey } from "./taskLoader";
+import type { TaskItem } from "./types";
 import {
   LOG_DATE_FORMAT,
   asciiDigits,
@@ -98,10 +100,158 @@ export const FORM_NOTE_OLD_LINE_HINT = "Logged before 0.7.0, so this session can
 export const FORM_NOTE_EARLIER_PART_HINT =
   "Split at a task switch. Its note goes on the last part.";
 
-/** The task as the dialog's button names it. A line logged without a task
- *  says "No Task", and shows so: whether it is linked is its path (F36). */
+/** The task as the dialog's button names it: the timer's "Current task"
+ *  form, tags left out, as the picker lists it. Shown only — the name that is
+ *  logged is `task.name`, tags and all (reviews read a session's area from
+ *  them). A line logged without a task says "No Task", and shows so: whether
+ *  it is linked is its path (F36). */
 export function sessionTaskLabel(task: SessionTask | null): string {
-  return task === null ? "No task" : task.name;
+  return task === null ? "No task" : linkedTaskDisplayName(task.name);
+}
+
+/** The button's hover text: the task's whole name as it is logged, which the
+ *  button may cut short. Nothing for no task. */
+export function sessionTaskTitle(task: SessionTask | null): string {
+  return task === null ? "" : task.name;
+}
+
+/**
+ * How long after a session's date a task may have been ticked and still be
+ * offered for it (0.7.3). Without a bound, a session from last spring would
+ * list every task finished since.
+ */
+export const DONE_TASK_WINDOW_DAYS = 30;
+
+/**
+ * The ✅ dates the session dialog offers done tasks for: from the form's Date
+ * to DONE_TASK_WINDOW_DAYS days after it, both included. Null for a Date that
+ * is not one — then no done task is offered. Stepped as a calendar date, with
+ * no clock and no language in it.
+ */
+export function doneTaskWindow(date: string): { from: string; to: string } | null {
+  const from = asciiDigits(date.trim());
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(from);
+  if (!parts) return null;
+  const day = (offset: number) =>
+    new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]) + offset))
+      .toISOString()
+      .slice(0, 10);
+  // 2026-02-31 is no date: the calendar gives back another day for it.
+  if (day(0) !== from) return null;
+  return { from, to: day(DONE_TASK_WINDOW_DAYS) };
+}
+
+/** A task the session dialog can pick, and how its row reads. */
+export interface SessionTaskChoice {
+  /** What is saved when the row is picked. */
+  task: SessionTask;
+  /** The row's first line: the task's text as the pickers show it. */
+  label: string;
+  /** The note it is in, by name; "" for a task with no note. */
+  note: string;
+  /** "due 2026-10-02", "scheduled …" or "done …"; "" when the line has none. */
+  date: string;
+  /** Ticked: listed after the open tasks, tagged Done. */
+  done: boolean;
+  /** The task the session's line names: listed first, tagged Current. */
+  current: boolean;
+}
+
+export const SESSION_TASK_CURRENT_TAG = "Current";
+export const SESSION_TASK_DONE_TAG = "Done";
+export const SESSION_NO_TASK_TEXT = "No task";
+
+/** A note's name as Obsidian shows it: the file's, without folder or `.md`. */
+function noteName(path: string | undefined): string {
+  if (path === undefined) return "";
+  return path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/iu, "");
+}
+
+function taskDateText(item: TaskItem | null): string {
+  if (item === null) return "";
+  if (item.doneDate !== undefined) return `done ${item.doneDate}`;
+  if (item.scheduled !== null) return `scheduled ${item.scheduled}`;
+  return item.due !== null ? `due ${item.due}` : "";
+}
+
+/** A row's second line: the note, then the date. */
+export function sessionTaskDetail(choice: SessionTaskChoice): string {
+  return [choice.note, choice.date].filter((part) => part !== "").join(" · ");
+}
+
+/** What typing in the picker is matched against: the task's text and its note's name. */
+export function sessionTaskSearchText(choice: SessionTaskChoice | null): string {
+  if (choice === null) return SESSION_NO_TASK_TEXT;
+  return choice.note === "" ? choice.label : `${choice.label} ${choice.note}`;
+}
+
+/** Is a session's line linked to a task? By its path, never its name: a
+ *  task can be called "No Task" (F36). An unlinked line has no task to put
+ *  back, and the picker's "No task" row is what it is. */
+function linkedTask(task: SessionTask | null): task is SessionTask {
+  return task !== null && task.path !== undefined;
+}
+
+/**
+ * Is a listed task the session's own, so that it is not listed a second time?
+ * Never across notes. With the line found in its note (`found`): a task with
+ * a 🆔 by its ID — and the same text, so another copy of a task copied
+ * forward (same 🆔, another line) stays in the list to be picked; one without
+ * by taskLineKey, the key a line is found by everywhere. With the line not
+ * found: a listed line that goes by the very name the session was logged
+ * under, since picking it would save what the Current row already holds.
+ */
+function isCurrentTask(item: TaskItem, current: SessionTask, found: TaskItem | null): boolean {
+  if (item.path !== current.path) return false;
+  if (found === null) {
+    return item.taskId === current.id && lineHasLoggedName(item.text, current.name);
+  }
+  if (found.taskId !== undefined) return item.taskId === found.taskId && item.text === found.text;
+  return item.taskId === undefined && taskLineKey(item.text) === taskLineKey(found.text);
+}
+
+/**
+ * The session dialog's task rows, in order (0.7.3): the session's own task
+ * first when its line is linked to one (`current`, with `found` its line as it
+ * stands in its note now, or null when the note or the line is gone), then
+ * `tasks` as loadTasks sorted them — open ones, then done ones — less the
+ * current one. "No task" is the modal's own first row.
+ *
+ * Picking the Current row gives back `current` itself: the name, path and ID
+ * exactly as the line has them, so an edit that leaves the task alone leaves
+ * the line's Task alone. Every other row saves the timer's own name for the
+ * task (cleanText, tags kept): the reviews take a session's area from the tag
+ * in the logged name.
+ */
+export function sessionTaskChoices(
+  tasks: readonly TaskItem[],
+  current: SessionTask | null,
+  found: TaskItem | null
+): SessionTaskChoice[] {
+  const choices: SessionTaskChoice[] = [];
+  const own = linkedTask(current) ? current : null;
+  if (own !== null) {
+    choices.push({
+      task: own,
+      label: sessionTaskLabel(own),
+      note: noteName(own.path),
+      date: taskDateText(found),
+      done: found?.status === "done",
+      current: true,
+    });
+  }
+  for (const item of tasks) {
+    if (own !== null && isCurrentTask(item, own, found)) continue;
+    choices.push({
+      task: { name: item.cleanText, path: item.path, id: item.taskId },
+      label: item.displayText,
+      note: noteName(item.path),
+      date: taskDateText(item),
+      done: item.status === "done",
+      current: false,
+    });
+  }
+  return choices;
 }
 
 function sameTask(a: SessionTask | null, b: SessionTask | null): boolean {
@@ -530,6 +680,104 @@ const LOG_FIELD_KEYS = new Set([
   "Overtime",
 ]);
 
+/** Where an edit puts a logged line's start, end and pauses (epoch seconds). */
+interface EditTiming {
+  /** The line's own start, as read. */
+  start: number;
+  newStart: number;
+  /** null: the line's end or pauses can't be read, and the edit leaves them
+   *  as written (so what they are is not known here). */
+  end: number | null;
+  pauses: [number, number][] | null;
+  minutes: number;
+  minutesChanged: boolean;
+  timingChanged: boolean;
+}
+
+/**
+ * The timing editedLine writes for `form`, and the dialog's end time reads
+ * (formEndText): one reckoning, so the two can't disagree. Null when the
+ * timing changed on a line whose end or pauses can't be read — a line not
+ * safe to move.
+ */
+function editTiming(line: LoggedLine, initial: SessionForm, form: SessionForm): EditTiming | null {
+  const minutesTyped = form.minutes.trim() !== initial.minutes.trim();
+  const times = lineTimes(line.parsed);
+  const start = times?.start ?? line.start ?? 0;
+  // Both read against the line's own start, so a start in a repeated hour
+  // moves by what the form says, not by an hour more (formStartNear).
+  const written = readLogTime(line.parsed.values.get("Start") ?? "");
+  const delta =
+    (formStartNear(form, start, written) ?? 0) - (formStartNear(initial, start, written) ?? 0);
+  const minutes = formMinutes(form) ?? MIN_SESSION_MINUTES;
+  // "026" for "26" is not a new length.
+  const minutesChanged = minutesTyped && minutes !== formMinutes(initial);
+  const timingChanged = delta !== 0 || minutesChanged;
+
+  let end = times?.end ?? null;
+  let pauses = times?.pauses ?? null;
+  if (minutesChanged) {
+    end = start + delta + minutes * 60;
+    pauses = [];
+  } else if (end === null || pauses === null) {
+    // Moving a session needs its end and its pauses; a line that has them in
+    // no readable form keeps its timing as written, or is not touched.
+    if (timingChanged) return null;
+    end = null;
+    pauses = null;
+  } else {
+    end += delta;
+    pauses = pauses.map(([a, b]): [number, number] => [a + delta, b + delta]);
+  }
+  return {
+    start,
+    newStart: start + delta,
+    end,
+    pauses,
+    minutes,
+    minutesChanged,
+    timingChanged,
+  };
+}
+
+/**
+ * The session dialog's "Ends 10:25" line (0.7.3), or null when the values
+ * give no end: a date, time or length the save would refuse, or (`edit`, a
+ * logged line) an end the line does not say in a readable form. Read by the
+ * same rules that write the line — sessionFromForm's for a new session,
+ * editTiming for a logged one, its kept pauses included — so it shows the End
+ * the save would write. "(+1 day)" counts from the day the session starts.
+ * Shown, never stored: the clock as the app's language writes it.
+ */
+export function formEndText(
+  form: SessionForm,
+  toMoment: ToMoment,
+  edit?: { line: LoggedLine; initial: SessionForm }
+): string | null {
+  let start: number;
+  let end: number;
+  if (edit === undefined) {
+    if (timingProblem(form) !== null) return null;
+    start = formStart(form) ?? 0;
+    end = start + (formMinutes(form) ?? MIN_SESSION_MINUTES) * 60;
+  } else {
+    const minutesTyped = form.minutes.trim() !== edit.initial.minutes.trim();
+    if (timingProblem(form, minutesTyped) !== null) return null;
+    const timing = editTiming(edit.line, edit.initial, form);
+    if (timing === null || timing.end === null) return null;
+    start = timing.newStart;
+    end = timing.end;
+  }
+  const at = toMoment(end * 1000);
+  const days = at
+    .clone()
+    .startOf("day")
+    .diff(toMoment(start * 1000).startOf("day"), "days");
+  const time = at.format("LT");
+  if (days <= 0) return `Ends ${time}`;
+  return `Ends ${time} (${days === 1 ? "+1 day" : `+${String(days)} days`})`;
+}
+
 export type EditResult =
   | { kind: "ok"; text: string }
   | { kind: "unchanged" }
@@ -619,36 +867,13 @@ export function editedLine(
   if (note?.cut) return { kind: "error", message: FORM_NOTE_LONG_MESSAGE };
   const original = line.parsed.values;
 
-  const times = lineTimes(line.parsed);
-  const start = times?.start ?? line.start ?? 0;
-  // Both read against the line's own start, so a start in a repeated hour
-  // moves by what the form says, not by an hour more (formStartNear).
-  const written = readLogTime(original.get("Start") ?? "");
-  const delta =
-    (formStartNear(form, start, written) ?? 0) - (formStartNear(initial, start, written) ?? 0);
-  const minutes = formMinutes(form) ?? MIN_SESSION_MINUTES;
-  // "026" for "26" is not a new length.
-  const minutesChanged = minutesTyped && minutes !== formMinutes(initial);
-  const timingChanged = delta !== 0 || minutesChanged;
+  const timing = editTiming(line, initial, form);
+  if (timing === null) return { kind: "error", message: FORM_UNSAFE_MESSAGE };
+  const { start, newStart, minutes, minutesChanged, timingChanged } = timing;
+  const end = timing.end ?? start;
+  const pauses = timing.pauses ?? [];
   const kindChanged = form.kind !== initial.kind;
   const taskChanged = !sameTask(form.task, initial.task);
-
-  let end = times?.end ?? null;
-  let pauses = times?.pauses ?? null;
-  if (minutesChanged) {
-    end = start + delta + minutes * 60;
-    pauses = [];
-  } else if (end === null || pauses === null) {
-    // Moving a session needs its end and its pauses; a line that has them in
-    // no readable form keeps its timing as written, or is not touched.
-    if (timingChanged) return { kind: "error", message: FORM_UNSAFE_MESSAGE };
-    end = start;
-    pauses = [];
-  } else {
-    end += delta;
-    pauses = pauses.map(([a, b]) => [a + delta, b + delta]);
-  }
-  const newStart = start + delta;
   if (timingChanged) {
     if (end * 1000 > context.nowMs) return { kind: "error", message: FORM_FUTURE_MESSAGE };
     const dayOf = (seconds: number) =>

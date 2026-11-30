@@ -4,6 +4,110 @@ All notable changes to **Gentle Pomodoro** are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.3] — 2026-11-29
+
+**Close the focus note card, and review every logged day in one place.**
+**Fix a logged session** is now **Review sessions**.
+
+### Added
+
+- **A ✕ on the focus note card** in the timer panel. It closes the card and
+  keeps everything: the words you typed, the face and the saved note stay, and
+  nothing is said about it. The next focus you start closes the card as before,
+  and the next session that ends opens it again. The card in the window has no
+  ✕, because that window already closes.
+- **A note row** takes the card's place when it is closed, while **Offer a focus
+  note** is on. It holds the linked task's **Last time** note as before, or just
+  the words **Focus notes** when there is none. Two small buttons sit at its
+  right: a pencil that opens the card again for the last session, and a list
+  that opens **Review sessions** (on the day of the note shown, when there is
+  one). Closing the card moves keyboard focus to the pencil.
+- **Review sessions** shows one logged day at a time:
+  - A date bar with ‹ and › to step between logged days, a **Latest** button,
+    and the date, which opens a calendar.
+  - The calendar lets you press only days that have a log. Each logged day
+    wears a thin ring that fills with its focus against that day's goal (two
+    hours when it has none), orange for a short day, turning blue as the goal
+    is met; a met goal is a full, slightly bolder ring. Hover a day for its
+    time and goal. A **Today** button jumps to today. Press the month's name
+    to choose a month and year: the years are pills, and each month shows a
+    tiny chart of its days and its total focus time. Months and years without
+    logs can't be pressed.
+  - A line for the day ("5h focused · goal 3h met"), the sessions, breaks and
+    notes, with a thin meter in the rings' colours. **With notes** shows only the sessions that
+    have one.
+  - One row per session: times, length, task, a **skipped** tag, and its note.
+    Each row shows a warning when **Check log** would flag that line (a total
+    that doesn't add up, an overlap, a session of over 12 hours of active time,
+    and so on).
+  - **Add a note** or the pencil edits a note right in the row: three faces, a
+    box, **Cancel** and **Save** (**Update** when there is a note).
+    **Ctrl+Enter** (**⌘ Enter** on a Mac) saves. Empty both and Save takes the
+    note off. A note over 500 characters is refused, not cut, and your words
+    stay. If the editor holds unsaved words, you can't switch day, use the
+    other buttons or press Escape until you save or cancel; the dialog says
+    "Not saved".
+  - **⋯** on a row has **Edit times or task** (the form you had in Fix) and
+    **Delete** (asks first).
+  - **Add a session** at the bottom adds one to the day shown. **Open this
+    day's log** opens its file; if the day has no file, the dialog stays open.
+  - Keys: ← and → step between days when no box has focus. In the calendar,
+    arrows move between logged days, Page Up and Page Down change month, and
+    Enter picks. Escape closes the calendar, then the editor, then the dialog.
+  - The date bar and the bottom buttons stay in place while a long day's
+    sessions scroll. A row's buttons (**⋯**, the pencil, **Add a note**) show
+    when you point at the row or tab into it, and always on a touch screen. A
+    break is one short, muted line. A session that can't hold a note has a
+    small info button that says why.
+  - A total that doesn't add up is said in plain words ("Logged 2h 30m, but
+    the times add up to 25m.") with a **Fix** button that opens the form.
+    **Check log** keeps its own wording.
+  - The day updates by itself when its log file changes while the dialog is
+    open. Opening, switching day, the calendar, the editor and deleting all
+    move softly, and none of it moves when your system asks to reduce motion.
+- **A Review sessions row** on the settings' Daily log page, after **Open
+  today's log**, with a **Review** button.
+
+### Changed
+
+- **Fix a logged session is now Review sessions.** It is the same command, so a
+  hotkey you set for it keeps working. It opens on the newest logged day, or on
+  today when there are no logs. The old list of one day's sessions is gone. A
+  note changed here is saved quietly, with a short line in the dialog instead of
+  a notice.
+- **The session form** (Add a session, and Edit from a row) is shorter. Date,
+  start and active minutes share one line, with a date picker and a time
+  picker. A line under them shows when the session ends, worked out the way the
+  log line is written. Task and Status are hidden for a break. **Delete** sits
+  at the left, apart from **Cancel** and **Save**.
+- **The Task button in the session form** cuts a long task name with "…", so
+  the dialog no longer scrolls sideways. Hover shows the full name.
+- **One look for the same control.** The three faces in the focus note card
+  and in the session form's note box are round chips, as in Review sessions
+  (they were wide buttons). On a phone the card is a little shorter. The small
+  icon buttons (pencil, list, ✕, ⋯, ‹ ›) share one round shape and one focus
+  ring. The section labels and hint lines in the timer panel's settings are a
+  step darker, for contrast.
+- **Touch sizes.** In Review sessions on a phone or tablet, the note editor's
+  **Cancel** and **Save** and a row's **⋯** and pencil are 44px tall, and
+  **Fix**, the calendar's **Today** and its year pills are at least 36px.
+- **The task list in the session form** fits an old session better. It also
+  offers tasks finished up to 30 days after the session's date, marked as
+  done. The session's own task is always first, marked **Current**. Each row
+  shows the task's note and date, and typing matches the note's name too. When
+  a tasks folder is set, this list reads from it whatever the task source
+  setting is. The timer panel's own list is unchanged.
+- A session logged in a file named in another script's digits can be read, but
+  changes to it are refused ("line changed") until **Convert old log lines**
+  renames the file.
+
+### Fixed
+
+- **Tasks in notes saved with Windows line endings (CRLF)** were hidden from
+  the task list, all but the note's last line. They are listed now, in the
+  timer panel and in the session form. The per-task 🍅 counter and its Repair
+  and Remove commands reach those tasks too, and keep the note's line endings.
+
 ## [0.7.2] — 2026-11-14
 
 **Change a focus note on any session from Fix a logged session, and play music

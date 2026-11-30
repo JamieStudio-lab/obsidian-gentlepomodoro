@@ -50,6 +50,7 @@ import {
   GentlePomoSettingTab,
   LONG_SESSION_NAME,
   OPEN_LOG_NAME,
+  REVIEW_SESSIONS_NAME,
   REFRESH_NAMES_NAME,
   TASK_SWITCH_NAME,
 } from "../GentlePomoSettingTab";
@@ -202,6 +203,9 @@ function makeTab(overrides: Partial<GentlePomoSettings> = {}, files: Record<stri
     refreshLogTaskNames: () => {
       calls.push({ method: "refreshLogTaskNames", args: [] });
       return Promise.resolve();
+    },
+    reviewSessions: () => {
+      calls.push({ method: "reviewSessions", args: [] });
     },
     exportSessions: () => {
       calls.push({ method: "exportSessions", args: [] });
@@ -2754,6 +2758,8 @@ describe("the Daily log group", () => {
       // 0.7.0: with the choices that decide what a line holds, above the buttons.
       DEVICE_NAME_NAME,
       OPEN_LOG_NAME,
+      // 0.7.3: the day-by-day list, beside the log it reads.
+      REVIEW_SESSIONS_NAME,
       CHECK_LOG_NAME,
       CONVERT_LOG_NAME,
       REFRESH_NAMES_NAME,
@@ -2780,7 +2786,7 @@ describe("the Daily log group", () => {
     Platform.isDesktopApp = false;
     try {
       const rows = declarativeRows(makeTab().tab).filter((r) => r.heading === "Daily log");
-      expect(rows).toHaveLength(10);
+      expect(rows).toHaveLength(11);
     } finally {
       Platform.isDesktopApp = true;
     }
@@ -2865,6 +2871,7 @@ describe("the Daily log group", () => {
 
   it.each([
     [OPEN_LOG_NAME, "Open", "openTodayLog"],
+    [REVIEW_SESSIONS_NAME, "Review", "reviewSessions"],
     [CHECK_LOG_NAME, "Check", "checkLog"],
     [CONVERT_LOG_NAME, "Convert", "convertLog"],
     [REFRESH_NAMES_NAME, "Refresh", "refreshLogTaskNames"],
@@ -2885,6 +2892,7 @@ describe("the Daily log group", () => {
     };
     for (const name of [
       OPEN_LOG_NAME,
+      REVIEW_SESSIONS_NAME,
       CHECK_LOG_NAME,
       CONVERT_LOG_NAME,
       REFRESH_NAMES_NAME,
@@ -2894,6 +2902,7 @@ describe("the Daily log group", () => {
     }
     expect(ctx.calls.map((x) => x.method)).toEqual([
       "openTodayLog",
+      "reviewSessions",
       "checkLog",
       "convertLog",
       "refreshLogTaskNames",
