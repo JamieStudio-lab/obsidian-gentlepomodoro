@@ -703,6 +703,14 @@ export class LogManager {
    * line's Overtime; its other fields are the tail's (EndedBy, Planned, Cycle,
    * Dropped), written as given.
    */
+  /**
+   * The active seconds on the last line of the last session that counted — a
+   * split session's last part, the task linked at its end. Set before
+   * endSession resolves true; the 🍅 counter's time (0.7.4) reads it straight
+   * after, while the end is still claimed.
+   */
+  lastLineSeconds = 0;
+
   async endSession(status: "finished" | "cancelled", end: SessionEnd = {}): Promise<boolean> {
     const open = this.currentSession;
     // After dispose it stays saved, for the next start to offer (F19): a
@@ -733,6 +741,7 @@ export class LogManager {
       // lines, not sessions.
       if (loggedTotalSeconds(session) < MIN_SESSION_SECONDS) return false;
       const parts = segmentLogs(session, closed);
+      this.lastLineSeconds = loggedTotalSeconds(parts[parts.length - 1]);
       const written = await this.writeLog(parts);
       // Unload can land during the write; the reloaded plugin's store is
       // another, and this one's must hear nothing more.

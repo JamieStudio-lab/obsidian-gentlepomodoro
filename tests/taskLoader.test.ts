@@ -7,6 +7,8 @@ import {
   taskLineName,
   taskNameAfterEdit,
   parsePomodoroCount,
+  parsePomodoroMinutes,
+  taskLineKey,
   incrementPomodoroCount,
   repairPomodoroMarkerPlacement,
   repairPomodoroMarkersInContent,
@@ -1262,5 +1264,168 @@ describe("taskMatchKey reads tags as Tasks does", () => {
   it("takes a tag before an 🆔 or ⛔ at the end, as Tasks does", () => {
     expect(taskMatchKey("Plan launch #x⛔y ⏳ 2026-10-01")).toBe("Plan launch #x⛔y");
     expect(taskMatchKey("Write #paper📅 2026-09-30")).toBe("Write #paper");
+  });
+});
+
+describe("the counter's focus time (0.7.4, issue #9)", () => {
+  // `🍅 N ⏱️ 1h 15m`: the time rides inside the counter's own marker, so every
+  // rule about the marker — whose it is, where it sits, that a count is not a
+  // rename — holds for the time without a second copy of it.
+  const MIN = 60;
+
+  it.each([
+    [
+      "a first session",
+      "- [ ] Write docs ⏳ 2026-10-01",
+      25,
+      "- [ ] Write docs 🍅 1 ⏱️ 25m ⏳ 2026-10-01",
+    ],
+    [
+      "added to the time already there",
+      "- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01",
+      25,
+      "- [ ] Write docs 🍅 4 ⏱️ 1h 40m ⏳ 2026-10-01",
+    ],
+    [
+      "a whole hour has no minutes",
+      "- [ ] Write docs 🍅 1 ⏱️ 35m",
+      25,
+      "- [ ] Write docs 🍅 2 ⏱️ 1h",
+    ],
+    [
+      "minutes under ten are not padded",
+      "- [ ] Write docs 🍅 1 ⏱️ 40m",
+      25,
+      "- [ ] Write docs 🍅 2 ⏱️ 1h 5m",
+    ],
+    [
+      "a count from before the time was on starts its time now",
+      "- [ ] Write docs 🍅 3 🆔 abc123",
+      50,
+      "- [ ] Write docs 🍅 4 ⏱️ 50m 🆔 abc123",
+    ],
+    [
+      "a marker after the fields heals with its time",
+      "- [ ] Write docs ⏳ 2026-10-01 🍅 3 ⏱️ 50m",
+      25,
+      "- [ ] Write docs 🍅 4 ⏱️ 1h 15m ⏳ 2026-10-01",
+    ],
+    [
+      "in front of a block reference",
+      "- [ ] Write docs ^abc",
+      25,
+      "- [ ] Write docs 🍅 1 ⏱️ 25m ^abc",
+    ],
+    ["many hours", "- [ ] Write docs 🍅 40 ⏱️ 99h 50m", 25, "- [ ] Write docs 🍅 41 ⏱️ 100h 15m"],
+  ])("writes the time — %s", (_label, line, minutes, after) => {
+    expect(incrementPomodoroCount(line, minutes * MIN)).toBe(after);
+  });
+
+  it("rounds a session to the nearest minute", () => {
+    expect(incrementPomodoroCount("- [ ] Write docs", 25 * MIN + 29)).toBe(
+      "- [ ] Write docs 🍅 1 ⏱️ 25m"
+    );
+    expect(incrementPomodoroCount("- [ ] Write docs", 25 * MIN + 30)).toBe(
+      "- [ ] Write docs 🍅 1 ⏱️ 26m"
+    );
+  });
+
+  it("writes no time while there is none to show", () => {
+    expect(incrementPomodoroCount("- [ ] Write docs", 20)).toBe("- [ ] Write docs 🍅 1");
+    expect(incrementPomodoroCount("- [ ] Write docs 🍅 1 ⏱️ 25m", 20)).toBe(
+      "- [ ] Write docs 🍅 2 ⏱️ 25m"
+    );
+  });
+
+  it("takes the time off on the next count once the time is off", () => {
+    expect(incrementPomodoroCount("- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01")).toBe(
+      "- [ ] Write docs 🍅 4 ⏳ 2026-10-01"
+    );
+  });
+
+  it("reads the count and the minutes", () => {
+    const line = "- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01";
+    expect(parsePomodoroCount(line)).toBe(3);
+    expect(parsePomodoroMinutes(line)).toBe(75);
+    expect(parsePomodoroMinutes("- [ ] Write docs 🍅 3 ⏱️ 45m")).toBe(45);
+    expect(parsePomodoroMinutes("- [ ] Write docs 🍅 3 ⏱️ 2h")).toBe(120);
+    expect(parsePomodoroMinutes("- [ ] Write docs 🍅 3")).toBe(0);
+    expect(parsePomodoroMinutes("- [ ] Write docs 🍅 3 (2024-01-01)")).toBe(0);
+    expect(parsePomodoroMinutes("- [ ] Write docs")).toBe(0);
+  });
+
+  it("leaves a time the plugin would not write to the user", () => {
+    // The 0.6.9 rule: only what the counter itself writes is part of its marker.
+    for (const typed of [
+      "⏱️ 1h15m",
+      "⏱️ 90 min",
+      "⏱️ 1h 75m",
+      "⏱️ 120m",
+      "⏱️ 1h 15min",
+      "⏱️",
+      "(1h 15m)",
+      "(Sunday)",
+    ]) {
+      const line = `- [ ] Call mum 🍅 2 ${typed}`;
+      expect(parsePomodoroCount(line)).toBe(0);
+      expect(incrementPomodoroCount(line, 25 * MIN)).toBe(`${line} 🍅 1 ⏱️ 25m`);
+    }
+  });
+
+  it("reads a stopwatch typed without its variation selector, and writes it with one", () => {
+    const line = "- [ ] Write docs 🍅 3 \u23F1 1h 15m ⏳ 2026-10-01";
+    expect(parsePomodoroMinutes(line)).toBe(75);
+    expect(incrementPomodoroCount(line, 25 * MIN)).toBe(
+      "- [ ] Write docs 🍅 4 \u23F1\uFE0F 1h 40m ⏳ 2026-10-01"
+    );
+  });
+
+  it("never takes a typed 🍅 with a time and words after it", () => {
+    const line = "- [ ] Buy 🍅 2 ⏱️ 5m of sauce ⏳ 2026-10-01";
+    expect(parsePomodoroMinutes(line)).toBe(0);
+    expect(removeAnyPomodoroMarker(line)).toBe(line);
+  });
+
+  it("Repair keeps the time with the count", () => {
+    expect(repairPomodoroMarkerPlacement("- [ ] Write docs ⏳ 2026-10-01 🍅 3 ⏱️ 1h 15m")).toBe(
+      "- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01"
+    );
+  });
+
+  it("Repair folds two markers into the first one's count and time", () => {
+    expect(
+      repairPomodoroMarkerPlacement("- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01 🍅 1 ⏱️ 25m")
+    ).toBe("- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01");
+  });
+
+  it("Remove takes the time out with the marker", () => {
+    expect(removeAnyPomodoroMarker("- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01")).toBe(
+      "- [ ] Write docs ⏳ 2026-10-01"
+    );
+    expect(removeMisplacedPomodoroMarker("- [ ] Write docs ⏳ 2026-10-01 🍅 3 ⏱️ 1h 15m")).toBe(
+      "- [ ] Write docs ⏳ 2026-10-01"
+    );
+  });
+
+  it("is the same task at every time, as at every count", () => {
+    expect(taskLineKey("Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01")).toBe(
+      taskLineKey("Write docs ⏳ 2026-10-01")
+    );
+  });
+
+  it.each([
+    ["the time moved on", "Write docs 🍅 3 ⏱️ 1h 15m", "Write docs 🍅 4 ⏱️ 1h 40m ⏳ 2026-10-01"],
+    ["the time was turned on", "Write docs 🍅 3", "Write docs 🍅 4 ⏱️ 25m ⏳ 2026-10-01"],
+    ["the time was turned off", "Write docs 🍅 3 ⏱️ 1h 15m", "Write docs 🍅 4 ⏳ 2026-10-01"],
+    ["a first count with its time", "Write docs", "Write docs 🍅 1 ⏱️ 25m ⏳ 2026-10-01"],
+    ["the marker was removed", "Write docs 🍅 3 ⏱️ 1h 15m", "Write docs ⏳ 2026-10-01"],
+  ])("a changed time is not a rename — %s", (_label, previous, text) => {
+    expect(taskNameAfterEdit(previous, text)).toBe(previous);
+  });
+
+  it("a real rename beside a time is still a rename", () => {
+    expect(
+      taskNameAfterEdit("Write docs 🍅 3 ⏱️ 1h 15m", "Write the docs 🍅 4 ⏱️ 1h 40m ⏳ 2026-10-01")
+    ).toBe("Write the docs 🍅 4 ⏱️ 1h 40m");
   });
 });

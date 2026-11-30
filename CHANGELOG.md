@@ -4,6 +4,30 @@ All notable changes to **Gentle Pomodoro** are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.4] — 2026-11-29
+
+**The time you have focused on a task, written on the task.**
+
+### Added
+
+- **Add the focus time** (Settings → Tasks, off by default; it needs **Count
+  pomodoros on the task**). Each focus session you finish adds its active time
+  beside the task's count, to the nearest minute:
+  `- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-12-01`. Requested in
+  [#9](https://github.com/JamieStudio-lab/obsidian-gentlepomodoro/issues/9).
+  - The time starts from when you turn it on. Sessions from before are not
+    added, so a task counted earlier shows more 🍅 than its time covers.
+  - Turn it off and a task loses its time the next time it is counted.
+  - Check, Repair and the Remove tools treat the time as part of the count's
+    marker: Repair moves both, Remove takes both.
+  - The time is its own field after the count, marked with a stopwatch. It is
+    written only beside a count, never alone.
+  - A `⏱️` you typed yourself is still yours. Only the exact forms the plugin
+    writes are read as its time: `⏱️ 45m`, `⏱️ 2h`, `⏱️ 1h 15m`.
+  - As with the count, the time is part of the task's name in the daily log. A
+    query that groups sessions by task name and strips `🍅 N` needs to strip
+    the `⏱️` field too.
+
 ## [0.7.3] — 2026-11-29
 
 **Close the focus note card, and review every logged day in one place.**

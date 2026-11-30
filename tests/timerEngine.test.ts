@@ -104,6 +104,8 @@ function makePluginStub(opts: PluginStubOptions = {}) {
         taskNoteMoved: record("taskNoteMoved"),
         plannedLengthChanged: record("plannedLengthChanged"),
         // No session for the long-session question to read: it never asks.
+        // What the last counted session's line held: 25 minutes.
+        lastLineSeconds: 1500,
         openSessionActiveSeconds: () => null,
         openSessionReachedAt: () => null,
         // No start day either, so the long-break count dates a session by
@@ -872,6 +874,31 @@ describe("TimerEngine — the 🍅 counter on a task with no 🆔", () => {
     await focusSession(timer);
 
     expect(vault.contents[PATH]).toBe("- [ ] Write docs 🍅 1 ⏳ 2026-10-01\r\n- [ ] Other\r\n");
+  });
+
+  it("adds each session's time beside the count when the time is on (0.7.4, issue #9)", async () => {
+    const { vault, stub, timer } = counting("- [ ] Write docs ⏳ 2026-10-01\n");
+    stub.settings.pomodoroCountShowsTime = true;
+    link(timer, "- [ ] Write docs ⏳ 2026-10-01");
+
+    await focusSession(timer);
+    expect(vault.contents[PATH]).toBe("- [ ] Write docs 🍅 1 ⏱️ 25m ⏳ 2026-10-01\n");
+
+    // Found again by its text, which now holds a time too.
+    await focusSession(timer);
+    await focusSession(timer);
+    expect(vault.contents[PATH]).toBe("- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01\n");
+  });
+
+  it("writes no time when the time is on and the counter is off", async () => {
+    const { vault, stub, timer } = counting("- [ ] Write docs ⏳ 2026-10-01\n");
+    stub.settings.incrementPomodoroCountOnFinish = false;
+    stub.settings.pomodoroCountShowsTime = true;
+    link(timer, "- [ ] Write docs ⏳ 2026-10-01");
+
+    await focusSession(timer);
+
+    expect(vault.contents[PATH]).toBe("- [ ] Write docs ⏳ 2026-10-01\n");
   });
 
   it("counts a 🆔 task in a CRLF note (review round 2)", async () => {

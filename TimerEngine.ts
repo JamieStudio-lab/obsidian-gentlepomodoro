@@ -880,10 +880,17 @@ export class TimerEngine {
    * If the user has opted in (`incrementPomodoroCountOnFinish`), increment the
    * lifetime `🍅 N` marker on the linked task line. Best-effort: failures are
    * logged but never throw.
+   *
+   * With "Add the focus time" on (0.7.4, issue #9) the marker also takes the
+   * active time of the line just logged for this task — read here, before any
+   * await, while the end is still claimed.
    */
   private async maybeIncrementTaskPomodoroCount(link: TaskLink) {
     if (!this.plugin.settings.incrementPomodoroCountOnFinish) return;
     if (!link.path) return;
+    const seconds = this.plugin.settings.pomodoroCountShowsTime
+      ? this.plugin.logManager.lastLineSeconds
+      : undefined;
 
     const file = this.plugin.app.vault.getAbstractFileByPath(link.path);
     if (!(file instanceof TFile)) return;
@@ -903,7 +910,7 @@ export class TimerEngine {
         const index = linkedLineIndex(lines, link.id, link.lineText);
         if (index === -1) return content;
 
-        lines[index] = incrementPomodoroCount(lines[index]);
+        lines[index] = incrementPomodoroCount(lines[index], seconds);
         counted = lines[index].match(TASK_LINE_REGEX)?.[2] ?? "";
         return joinLinesForWrite(lines, cr);
       });

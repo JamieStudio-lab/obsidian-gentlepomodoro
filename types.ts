@@ -133,6 +133,9 @@ export interface GentlePomoSettings {
 
   // Pomodoro-per-task tracking (opt-in)
   incrementPomodoroCountOnFinish: boolean;
+  // The counter's marker also holds the task's focus time, `🍅 3 ⏱️ 1h 15m`
+  // (0.7.4, opt-in; does nothing while the counter is off).
+  pomodoroCountShowsTime: boolean;
 
   // Music (audio-only lofi playback via a hidden YouTube embed in the timer panel)
   //

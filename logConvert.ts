@@ -498,7 +498,10 @@ interface LoggedSession {
 }
 
 const TAG_REGEX = /#[^\s#]+/gu;
-const POMODORO_COUNT_REGEX = /🍅\uFE0F?\s*\d+(?:\s*\(\d{4}-\d{2}-\d{2}\))?/gu;
+// With the time the counter may write in the marker (0.7.4), as taskLoader's
+// POMO_MARKER_REGEX reads it.
+const POMODORO_COUNT_REGEX =
+  /🍅\uFE0F?\s*\d+(?:\s*\(\d{4}-\d{2}-\d{2}\)|\s+⏱\uFE0F?\s*(?:\d+h(?: [1-5]?\dm)?|[1-5]?\dm)(?=\s|$))?/gu;
 const SIGNED_SECONDS_REGEX = /^-?\d+/;
 
 /** A task name as compared across one 🆔's lines. */

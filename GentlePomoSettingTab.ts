@@ -149,6 +149,9 @@ type SettingsKey = keyof GentlePomoSettings;
 // the two can't drift.
 const POMO_COUNT_TOGGLE_DESC =
   "Beta — edits your task files. Adds a lifetime '🍅 N' marker to the task line each time a linked focus session ends.";
+export const POMO_TIME_TOGGLE_NAME = "Add the focus time";
+export const POMO_TIME_TOGGLE_DESC =
+  "Needs the count above. Each session adds its focus time beside the count, like '🍅 3 ⏱️ 1h 15m'. The time starts from when you turn this on. Turn it off and a task loses its time the next time it is counted.";
 const MUSIC_RESUME_DESC =
   "Reopen each link where you paused or left it, including after quitting Obsidian. Press ⏹ — or change the link — to start that one from the top next time. Live streams always start live.";
 const MUSIC_URL_DESC =
@@ -2038,6 +2041,11 @@ export class GentlePomoSettingTab extends PluginSettingTab {
                 control: { type: "toggle", key: "incrementPomodoroCountOnFinish" },
               },
               {
+                name: POMO_TIME_TOGGLE_NAME,
+                desc: POMO_TIME_TOGGLE_DESC,
+                control: { type: "toggle", key: "pomodoroCountShowsTime" },
+              },
+              {
                 name: CHECK_MARKERS_NAME,
                 desc: CHECK_MARKERS_DESC,
                 action: () => {
@@ -2435,6 +2443,9 @@ export class GentlePomoSettingTab extends PluginSettingTab {
       }
       case "incrementPomodoroCountOnFinish":
         settings.incrementPomodoroCountOnFinish = Boolean(value);
+        break;
+      case "pomodoroCountShowsTime":
+        settings.pomodoroCountShowsTime = Boolean(value);
         break;
       // The Log tables group (0.7.0): only the copied code reads these,
       // so each repaints its preview — 1.13 re-renders nothing after this.

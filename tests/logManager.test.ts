@@ -1408,6 +1408,28 @@ describe("LogManager — how a session ends (0.6.9)", () => {
     expect(parseLogLine(lines()[0])?.values.get("Total")).toBe("60");
   });
 
+  it("says how long the counted session's line was, for the 🍅 counter's time (0.7.4)", async () => {
+    const { lm } = manager();
+    expect(lm.lastLineSeconds).toBe(0);
+    at(9, 0, 0);
+    lm.startSession("focus", "No Task", 25);
+    at(9, 10, 0);
+    lm.pauseSession();
+    at(9, 15, 0);
+    lm.resumeSession();
+    at(9, 30, 0);
+    expect(await lm.endSession("finished")).toBe(true);
+    // Active time, as Total has it: 30 minutes less the 5 paused.
+    expect(lm.lastLineSeconds).toBe(25 * 60);
+
+    // One that does not count leaves it alone.
+    at(10, 0, 0);
+    lm.startSession("focus", "No Task", 25);
+    at(10, 0, 30);
+    expect(await lm.endSession("finished")).toBe(false);
+    expect(lm.lastLineSeconds).toBe(25 * 60);
+  });
+
   it("with no log folder, writes nothing but a whole session still counts", async () => {
     // The 🍅 and the long-break count do not depend on keeping a log.
     const { lm, plugin, vault } = manager();
