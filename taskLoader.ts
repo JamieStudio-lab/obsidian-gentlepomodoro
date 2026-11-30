@@ -1503,7 +1503,15 @@ export function taskNameAfterEdit(previous: string, text: string): string {
   );
   const countOf = (match: RegExpMatchArray) =>
     match[1] === undefined ? null : parseInt(match[1], 10);
-  const counts = found.map((match) => markerText(countOf(match), markerMinutes(match)));
+  // A time behind a count in the NAME is the count's only if it can be: the
+  // time is on, or the line itself has one directly behind its count. With
+  // the time off a name can put a typed estimate next to the count that the
+  // line keeps apart ("Write 🍅 2 🔥 ⏱ 30m": the name has lost the 🔥). Read
+  // as the count's time there, deleting the estimate by hand was no rename
+  // and the log kept the old name (review round 2, against main).
+  const timed =
+    timeMarkerOn() || counterMarkers(text, false).some((match) => match[2] !== undefined);
+  const counts = found.map((match) => markerText(countOf(match), timed ? markerMinutes(match) : 0));
   if (uncounted === text && counts.length === 0) return name;
 
   // Each of previous's `🍅 N`, and all of them together — the counter folds a

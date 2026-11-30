@@ -748,12 +748,12 @@ export class LogManager {
       // part before it, another task's (A 10m, B 14m30s, A 30s logs A 600 and
       // B 900, and A is owed 10 minutes, not B's 15). A task with a 🆔 is the
       // same task under any name, so one renamed mid-session keeps its
-      // earlier parts.
+      // earlier parts; and one that got its 🆔 mid-session keeps the parts
+      // from before it had one, which carry its name and no 🆔.
       const own = (part: SessionLog) =>
         part.taskPath === session.taskPath &&
-        (session.taskId !== undefined
-          ? part.taskId === session.taskId
-          : part.taskId === undefined && part.taskName === session.taskName);
+        ((session.taskId !== undefined && part.taskId === session.taskId) ||
+          (part.taskId === undefined && part.taskName === session.taskName));
       this.lastLineSeconds = parts
         .filter(own)
         .reduce((sum, part) => sum + loggedTotalSeconds(part), 0);

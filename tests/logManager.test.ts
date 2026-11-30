@@ -1949,6 +1949,24 @@ describe("LogManager on a real clock — the tail it writes (0.7.0)", () => {
     expect(lm.lastLineSeconds).toBe(20 * 60);
   });
 
+  it("keeps the parts from before a task got its 🆔 mid-session (review round 2)", async () => {
+    const { plugin, lm } = writable();
+    plugin.settings.taskSwitchLogging = "split";
+    at(9, 0);
+    lm.startSession("focus", "Write docs", 25, "Projects/A.md");
+    at(9, 10);
+    lm.updateTask("Other", "Projects/A.md");
+    at(9, 20);
+    lm.updateTask("Write docs", "Projects/A.md");
+    at(9, 22);
+    // The line gained a 🆔: the same task, told to the log as a rename.
+    lm.updateTask("Write docs", "Projects/A.md", "abc123", true);
+    at(9, 25);
+    await lm.endSession("finished");
+    // 10 minutes before the switch and 5 after it; "Other", same note, none.
+    expect(lm.lastLineSeconds).toBe(15 * 60);
+  });
+
   it("starts the time anew with every session that counts (review: nothing held it to that)", async () => {
     const { lm } = writable();
     at(9, 0);

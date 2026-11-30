@@ -1611,6 +1611,25 @@ describe("the focus time without the count (0.7.4: two separate settings)", () =
       );
     });
 
+    it("an estimate next to the count only in the NAME is still text (review round 2, against 0.7.3)", () => {
+      // The line keeps them apart; the name has lost the emoji between them.
+      const name = taskLineName("Write 🍅 2 🔥 \u23F1 30m");
+      expect(name.replace(/\s+/g, " ")).toBe("Write 🍅 2 \u23F1 30m");
+      // Deleting the estimate by hand is a rename.
+      expect(taskNameAfterEdit(name, "Write 🍅 2 🔥")).toBe("Write 🍅 2");
+      const dated = taskLineName("Write 🍅 2 📅 2026-10-05 \u23F1 30m");
+      expect(taskNameAfterEdit(dated, "Write 🍅 2 📅 2026-10-05")).toBe("Write 🍅 2");
+      // The count moving on beside it is not.
+      expect(taskNameAfterEdit(name, "Write 🍅 3 🔥 \u23F1 30m")).toBe(name);
+      // Nor is Remove all taking two folded counts from in front of it.
+      const folded = taskLineName("Write 🍅 2 🍅 3 ⏫\u23F1 30m");
+      expect(taskNameAfterEdit(folded, "Write ⏫\u23F1 30m")).toBe(folded);
+      // And a time that IS behind the count on the line still moves with it.
+      expect(
+        taskNameAfterEdit("Write 🍅 2 \u23F1 30m", "Write 🍅 3 \u23F1 30m ⏳ 2026-10-01")
+      ).toBe("Write 🍅 2 \u23F1 30m");
+    });
+
     it("a time typed behind the count goes back to the character, bare stopwatch and all", () => {
       expect(incrementPomodoroCount("- [ ] Write docs 🍅 3 \u23F1 1h ⏳ 2026-10-01")).toBe(
         "- [ ] Write docs 🍅 4 \u23F1 1h ⏳ 2026-10-01"

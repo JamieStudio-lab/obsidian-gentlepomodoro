@@ -553,7 +553,7 @@ export default class GentlePomoPlugin extends Plugin {
   private markerKind(): { kind: string; kept: string } {
     return this.settings.pomodoroCountShowsTime
       ? { kind: "🍅 or ⏱️", kept: "counts and times" }
-      : { kind: "🍅", kept: "counts" };
+      : { kind: "🍅", kept: "counts (and any ⏱️ time beside a count)" };
   }
 
   async checkPomodoroMarkers(): Promise<void> {
@@ -614,7 +614,7 @@ export default class GentlePomoPlugin extends Plugin {
   }
 
   /**
-   * Alternative to repair: delete misplaced ${this.markerKind().kind} markers, restoring affected
+   * Alternative to repair: delete misplaced 🍅 (and, with the time on, ⏱️) markers, restoring affected
    * lines to their pre-bug form (their lifetime counts are lost). Correctly
    * placed markers are never touched.
    */
@@ -671,7 +671,7 @@ export default class GentlePomoPlugin extends Plugin {
 
       const confirmed = await confirmAction(this.app, {
         title: "Remove all pomodoro markers?",
-        body: `Delete ${scan.markersAffected} ${kind} marker(s) in ${scan.filesAffected} file(s)? All lifetime ${loneTime ? "counts and times" : "counts"} will be lost and this cannot be undone — consider backing up your vault first.`,
+        body: `Delete ${scan.markersAffected} ${kind} marker(s) in ${scan.filesAffected} file(s)? All lifetime ${loneTime ? "counts and times" : "counts (and any ⏱️ time beside a count)"} will be lost and this cannot be undone — consider backing up your vault first.`,
         ctaText: `Remove ${scan.markersAffected} marker(s)`,
         destructive: true,
       });
