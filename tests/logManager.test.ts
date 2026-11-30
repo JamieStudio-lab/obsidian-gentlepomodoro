@@ -1901,6 +1901,23 @@ describe("LogManager on a real clock — the tail it writes (0.7.0)", () => {
     expect(ids[1]).toBe(ids[0]);
   });
 
+  it("gives the 🍅 counter's time every part of a split session logged for the last task (0.7.4)", async () => {
+    // A, then B, then A again: the log credits A with 15 minutes, and the
+    // time on A's line must say the same. The last part alone was 5.
+    const { vault, plugin, lm } = writable();
+    plugin.settings.taskSwitchLogging = "split";
+    at(9, 0);
+    lm.startSession("focus", "A", 25, "Projects/A.md");
+    at(9, 10);
+    lm.updateTask("B", "Projects/B.md");
+    at(9, 20);
+    lm.updateTask("A", "Projects/A.md");
+    at(9, 25);
+    await lm.endSession("finished");
+    expect(read(vault)).toHaveLength(3);
+    expect(lm.lastLineSeconds).toBe(15 * 60);
+  });
+
   it("says what opened a session, and a resume keeps it", async () => {
     const { vault, lm } = writable();
     at(9, 0);

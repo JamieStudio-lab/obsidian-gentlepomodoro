@@ -17,7 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   [#9](https://github.com/JamieStudio-lab/obsidian-gentlepomodoro/issues/9).
   - The time starts from when you turn it on. Sessions from before are not
     added, so a task counted earlier shows more 🍅 than its time covers.
-  - Turn it off and a task loses its time the next time it is counted.
+  - Turn it off and the time stops growing. It stays on the task until you
+    delete it or use **Remove all**.
   - Check, Repair and the Remove tools treat the time as part of the count's
     marker: Repair moves both, Remove takes both.
   - The time is its own field after the count, marked with a stopwatch. It is

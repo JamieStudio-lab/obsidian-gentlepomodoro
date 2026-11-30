@@ -151,7 +151,7 @@ const POMO_COUNT_TOGGLE_DESC =
   "Beta — edits your task files. Adds a lifetime '🍅 N' marker to the task line each time a linked focus session ends.";
 export const POMO_TIME_TOGGLE_NAME = "Add the focus time";
 export const POMO_TIME_TOGGLE_DESC =
-  "Needs the count above. Each session adds its focus time beside the count, like '🍅 3 ⏱️ 1h 15m'. The time starts from when you turn this on. Turn it off and a task loses its time the next time it is counted.";
+  "Needs the count above. Each session adds its focus time beside the count, like '🍅 3 ⏱️ 1h 15m'. The time starts from when you turn this on. Turn it off and the time stops growing; it stays on the task.";
 const MUSIC_RESUME_DESC =
   "Reopen each link where you paused or left it, including after quitting Obsidian. Press ⏹ — or change the link — to start that one from the top next time. Live streams always start live.";
 const MUSIC_URL_DESC =

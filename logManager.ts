@@ -704,8 +704,10 @@ export class LogManager {
    * Dropped), written as given.
    */
   /**
-   * The active seconds on the last line of the last session that counted — a
-   * split session's last part, the task linked at its end. Set before
+   * The active seconds the last counted session gave the task linked at its
+   * end: the whole session, or with "Split at the switch" every part logged
+   * for that task (A, then B, then A again gives A both of its parts, as the
+   * log does). Set before
    * endSession resolves true; the 🍅 counter's time (0.7.4) reads it straight
    * after, while the end is still claimed.
    */
@@ -741,7 +743,15 @@ export class LogManager {
       // lines, not sessions.
       if (loggedTotalSeconds(session) < MIN_SESSION_SECONDS) return false;
       const parts = segmentLogs(session, closed);
-      this.lastLineSeconds = loggedTotalSeconds(parts[parts.length - 1]);
+      const ended = parts[parts.length - 1];
+      this.lastLineSeconds = parts
+        .filter(
+          (part) =>
+            part.taskPath === ended.taskPath &&
+            part.taskId === ended.taskId &&
+            part.taskName === ended.taskName
+        )
+        .reduce((sum, part) => sum + loggedTotalSeconds(part), 0);
       const written = await this.writeLog(parts);
       // Unload can land during the write; the reloaded plugin's store is
       // another, and this one's must hear nothing more.

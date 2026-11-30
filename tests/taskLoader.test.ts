@@ -950,6 +950,16 @@ describe("the 🍅 readers agree with each other on generated lines", () => {
     "🍅2",
     "🍅 4 (2024-01-01)",
     "🍅 5 (Sunday)",
+    // The time field (0.7.4): whole, bare, loose, and its halves on their own,
+    // so the generator also builds one out of a `🍅 3` and a `⏱️ 2h`.
+    "🍅 6 ⏱️ 1h 15m",
+    "🍅 7 \u23F1 45m",
+    "🍅 8 ⏱️ 1h15m",
+    "🍅 9 ⏱️ 90 min",
+    "⏱️ 2h",
+    "⏱️ 10m",
+    "⏱️",
+    "15m",
     "⏳ 2026-10-01",
     "📅 2026-10-05",
     "🗓️ 2026-10-06",
@@ -995,7 +1005,7 @@ describe("the 🍅 readers agree with each other on generated lines", () => {
         // A `🍅 N` glued onto a field emoji is the one shape the counter's
         // own write can turn into a count (CANONICAL_TAIL_REGEX), so it is
         // left to the targeted tests rather than to the invariants here.
-        const afterMarker = /🍅\s*\d+(?:\s*\([^)]*\))?$/u.test(text);
+        const afterMarker = /🍅\s*\d+(?:\s*\([^)]*\)|\s+⏱\uFE0F?\s*[\dhm ]+)?$/u.test(text);
         const fieldEmoji = /^[⏳⌛📅📆🗓🛫➕✅❌⛔🏁🔺🔽🔥⏫⏬🔼🔁🆔]/u.test(piece);
         const glue =
           j === 0 || piece.startsWith("^") || (next(5) === 0 && !(afterMarker && fieldEmoji));
@@ -1017,7 +1027,10 @@ describe("the 🍅 readers agree with each other on generated lines", () => {
    */
   function typedSnippets(line: string): string[] {
     const out: string[] = [];
-    for (const match of line.matchAll(/🍅\s*\d+(?:\s*\(\d{4}-\d{2}-\d{2}\))?/gu)) {
+    // Its own pattern for the marker, time field included — not the code's.
+    const marker =
+      /🍅\s*\d+(?:\s*\(\d{4}-\d{2}-\d{2}\)|\s+⏱\uFE0F?\s*(?:\d+h \d{1,2}m|\d+h|\d{1,2}m)(?!\S))?/gu;
+    for (const match of line.matchAll(marker)) {
       const start = match.index ?? 0;
       const end = start + match[0].length;
       if (start > 0 && !/\s/u.test(line[start - 1])) out.push(line.slice(start - 1, end));
@@ -1035,6 +1048,7 @@ describe("the 🍅 readers agree with each other on generated lines", () => {
       checked++;
       for (const written of [
         incrementPomodoroCount(line),
+        incrementPomodoroCount(line, 1500),
         repairPomodoroMarkerPlacement(line),
         removeMisplacedPomodoroMarker(line),
         removeAnyPomodoroMarker(line),
@@ -1053,6 +1067,31 @@ describe("the 🍅 readers agree with each other on generated lines", () => {
       const repaired = repairPomodoroMarkerPlacement(line);
       const trimmed = removeMisplacedPomodoroMarker(line);
       const context = `line: ${line}`;
+
+      // The time field (0.7.4) moves with its count and with nothing else.
+      const minutes = parsePomodoroMinutes(line);
+      const timed = incrementPomodoroCount(line, 1500);
+      expect(parsePomodoroCount(timed), context).toBe(count + 1);
+      expect(parsePomodoroMinutes(timed), context).toBe(minutes + 25);
+      expect(parsePomodoroMinutes(incremented), context).toBe(minutes);
+      expect(parsePomodoroMinutes(repaired), context).toBe(minutes);
+      expect(squash(removeAnyPomodoroMarker(timed)), context).toBe(text);
+      expect(repairPomodoroMarkerPlacement(timed), context).toBe(timed);
+      expect(removeMisplacedPomodoroMarker(timed), context).toBe(timed);
+      // A count is not a rename, with a time or without one, switched on or
+      // off between two sessions. Left out: a name whose count is glued to
+      // the text before it — the name loses a priority emoji, and a count
+      // written in front of one lands inside a tag glued onto it. That was a
+      // rename before the time field too.
+      const body = (written: string) => written.replace(/^- \[.\] /u, "");
+      for (const written of [incremented, timed]) {
+        const name = taskLineName(body(written));
+        if (/\S🍅/u.test(name)) continue;
+        for (const seconds of [undefined, 1500]) {
+          const again = body(incrementPomodoroCount(written, seconds));
+          expect(taskNameAfterEdit(name, again), context).toBe(name);
+        }
+      }
 
       expect(parsePomodoroCount(incremented), context).toBe(count + 1);
       expect(parsePomodoroCount(repaired), context).toBe(count);
@@ -1337,9 +1376,14 @@ describe("the counter's focus time (0.7.4, issue #9)", () => {
     );
   });
 
-  it("takes the time off on the next count once the time is off", () => {
-    expect(incrementPomodoroCount("- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01")).toBe(
-      "- [ ] Write docs 🍅 4 ⏳ 2026-10-01"
+  it("keeps a time behind the count when the time is off: it may be the user's own", () => {
+    // The default. A first build dropped it, and with it an estimate typed
+    // after the count by someone who never turned the setting on.
+    expect(incrementPomodoroCount("- [ ] Write docs 🍅 3 ⏱️ 2h ⏳ 2026-10-01")).toBe(
+      "- [ ] Write docs 🍅 4 ⏱️ 2h ⏳ 2026-10-01"
+    );
+    expect(incrementPomodoroCount("- [ ] Write docs ⏳ 2026-10-01 🍅 3 ⏱️ 1h 15m")).toBe(
+      "- [ ] Write docs 🍅 4 ⏱️ 1h 15m ⏳ 2026-10-01"
     );
   });
 
@@ -1421,6 +1465,21 @@ describe("the counter's focus time (0.7.4, issue #9)", () => {
     ["the marker was removed", "Write docs 🍅 3 ⏱️ 1h 15m", "Write docs ⏳ 2026-10-01"],
   ])("a changed time is not a rename — %s", (_label, previous, text) => {
     expect(taskNameAfterEdit(previous, text)).toBe(previous);
+  });
+
+  it("is not a rename when a stopwatch the user typed lands next to the count in the name", () => {
+    // The name loses the priority emoji, so the count and the typed ⏱️ 10m
+    // stand side by side in it and read as a time. Found by the generated
+    // lines: every session of such a task was a rename.
+    const name = taskLineName("Write 🍅 1 🔥 ⏱️ 10m draft ⏳ 2026-10-01");
+    expect(taskNameAfterEdit(name, "Write 🍅 2 🔥 ⏱️ 10m draft ⏳ 2026-10-01")).toBe(name);
+    expect(taskNameAfterEdit(name, "Write 🍅 2 ⏱️ 25m 🔥 ⏱️ 10m draft ⏳ 2026-10-01")).toBe(name);
+  });
+
+  it("shows the time in the picker and on the Current task button, stopwatch as an emoji", () => {
+    expect(normalizeTaskTextForDisplay("Write docs 🍅 3 ⏱️ 1h 15m ⏫ ⏳ 2026-10-01 #work")).toBe(
+      "Write docs 🍅 3 ⏱️ 1h 15m ⏫"
+    );
   });
 
   it("a real rename beside a time is still a rename", () => {

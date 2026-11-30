@@ -347,6 +347,9 @@ export function normalizeTaskTextForDisplay(text: string): string {
   let cleaned = text.replace(DISPLAY_CLEANUP_REGEX, "");
   cleaned = cleaned.replace(PRIORITY_REGEX, "");
   cleaned = cleaned.replace(VARIATION_SELECTOR_REGEX, "");
+  // The time field's stopwatch (0.7.4) gets its selector back: bare, U+23F1
+  // is drawn as a small text glyph, not the emoji the task line shows.
+  cleaned = cleaned.replace(/⏱/gu, "⏱\uFE0F");
   cleaned = cleaned.replace(/\s+/g, " ").trim();
 
   if (priorityMatch && priorityMatch.length > 0) {
@@ -533,15 +536,16 @@ export function parsePomodoroMinutes(line: string): number {
  * `addSeconds` (0.7.4, "Add the focus time") is the session's active time:
  * given, it is added, to the nearest minute, to the time the marker holds and
  * written as `🍅 N ⏱️ 1h 15m` — no time field while the sum is under a
- * minute. Not given, the time is off, and the marker is written without one:
- * a time left standing would stop moving and read as the task's total.
+ * minute. Not given, the time is off, and a time the marker already holds is
+ * KEPT as it is: with the setting off (the default) a `⏱️ 2h` behind the
+ * count may be an estimate the user typed there, and their text is never
+ * deleted. The first build dropped it, and a review probe showed the loss.
  */
 export function incrementPomodoroCount(line: string, addSeconds?: number): string {
   const markers = counterMarkers(line);
   const minutes =
-    addSeconds === undefined
-      ? 0
-      : markerMinutes(markers[0]) + Math.max(0, Math.round(addSeconds / 60));
+    markerMinutes(markers[0]) +
+    (addSeconds === undefined ? 0 : Math.max(0, Math.round(addSeconds / 60)));
   if (markers.length === 0) return placePomodoroMarker(line, markerText(1, minutes));
   const next = parseInt(markers[0][1], 10) + 1;
   return placeAfterStripping(line, markers, markerText(next, minutes));
@@ -1350,7 +1354,13 @@ export function taskNameAfterEdit(previous: string, text: string): string {
   // line's counter markers into one, so two of them can become one count —
   // each where this version writes the count and where 0.5.1–0.6.8 wrote it
   // (they put it after an ⌛ 📆 or 🗓, which the name keeps).
-  const runs = counts.length > 1 ? [...counts, counts.join(" ")] : counts;
+  // And each timed one as a bare count too: a name has lost its priority
+  // emoji, so a `⏱️ 10m` the user typed behind one ("Write 🍅 1 🔥 ⏱️ 10m
+  // draft") stands next to the count in the name and reads as its time.
+  const bare = pomodoroMarkers(previous)
+    .filter((match) => match[2] !== undefined)
+    .map((match) => markerText(parseInt(match[1], 10), 0));
+  const runs = [...counts, ...bare, ...(counts.length > 1 ? [counts.join(" ")] : [])];
   const before = [
     uncounted,
     ...runs.flatMap((run) => [
