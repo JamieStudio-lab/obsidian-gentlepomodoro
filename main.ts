@@ -546,7 +546,10 @@ export default class GentlePomoPlugin extends Plugin {
    */
   async checkPomodoroMarkers(): Promise<void> {
     await this.runMarkerMaintenance("check", async () => {
-      const result = await scanMisplacedPomodoroMarkersInVault(this.app);
+      const result = await scanMisplacedPomodoroMarkersInVault(
+        this.app,
+        this.settings.pomodoroCountShowsTime
+      );
       if (result.linesAffected === 0) {
         new Notice(
           `Gentle pomodoro: no misplaced 🍅 markers found (${result.filesScanned} file(s) scanned). Nothing to repair.`
@@ -570,7 +573,10 @@ export default class GentlePomoPlugin extends Plugin {
    */
   async repairPomodoroMarkers(): Promise<void> {
     await this.runMarkerMaintenance("repair", async () => {
-      const scan = await scanMisplacedPomodoroMarkersInVault(this.app);
+      const scan = await scanMisplacedPomodoroMarkersInVault(
+        this.app,
+        this.settings.pomodoroCountShowsTime
+      );
       if (scan.linesAffected === 0) {
         new Notice(
           `Gentle pomodoro: no misplaced 🍅 markers found (${scan.filesScanned} file(s) scanned).`
@@ -585,7 +591,10 @@ export default class GentlePomoPlugin extends Plugin {
       });
       if (!confirmed) return;
 
-      const result = await repairPomodoroMarkersInVault(this.app);
+      const result = await repairPomodoroMarkersInVault(
+        this.app,
+        this.settings.pomodoroCountShowsTime
+      );
       new Notice(
         `Gentle pomodoro: repaired ${result.linesAffected} task line(s) in ${result.filesAffected} file(s).`
       );
@@ -599,7 +608,10 @@ export default class GentlePomoPlugin extends Plugin {
    */
   async removeMisplacedPomodoroMarkers(): Promise<void> {
     await this.runMarkerMaintenance("remove", async () => {
-      const scan = await scanMisplacedPomodoroMarkersInVault(this.app);
+      const scan = await scanMisplacedPomodoroMarkersInVault(
+        this.app,
+        this.settings.pomodoroCountShowsTime
+      );
       if (scan.linesAffected === 0) {
         new Notice(
           `Gentle pomodoro: no misplaced 🍅 markers found (${scan.filesScanned} file(s) scanned).`
@@ -615,7 +627,10 @@ export default class GentlePomoPlugin extends Plugin {
       });
       if (!confirmed) return;
 
-      const result = await removeMisplacedPomodoroMarkersInVault(this.app);
+      const result = await removeMisplacedPomodoroMarkersInVault(
+        this.app,
+        this.settings.pomodoroCountShowsTime
+      );
       new Notice(
         `Gentle pomodoro: removed ${result.markersAffected} misplaced 🍅 marker(s) in ${result.filesAffected} file(s).`
       );
@@ -628,24 +643,31 @@ export default class GentlePomoPlugin extends Plugin {
    * is never touched (see removeAnyPomodoroMarker).
    */
   async removeAllPomodoroMarkers(): Promise<void> {
+    // Read once: what the dialog counted is what gets deleted, whatever the
+    // setting is by the time the answer comes. While "Add the focus time" is
+    // on, the sweep takes ⏱️ times standing alone too, and says so.
+    const loneTime = this.settings.pomodoroCountShowsTime;
+    const kind = loneTime ? "🍅 or ⏱️" : "🍅";
     await this.runMarkerMaintenance("remove", async () => {
-      const scan = await scanAllPomodoroMarkersInVault(this.app);
+      const scan = await scanAllPomodoroMarkersInVault(this.app, loneTime);
       if (scan.linesAffected === 0) {
-        new Notice(`Gentle pomodoro: no 🍅 markers found (${scan.filesScanned} file(s) scanned).`);
+        new Notice(
+          `Gentle pomodoro: no ${kind} markers found (${scan.filesScanned} file(s) scanned).`
+        );
         return;
       }
 
       const confirmed = await confirmAction(this.app, {
         title: "Remove all pomodoro markers?",
-        body: `Delete ${scan.markersAffected} 🍅 marker(s) in ${scan.filesAffected} file(s)? All lifetime counts will be lost and this cannot be undone — consider backing up your vault first.`,
+        body: `Delete ${scan.markersAffected} ${kind} marker(s) in ${scan.filesAffected} file(s)? All lifetime counts will be lost and this cannot be undone — consider backing up your vault first.`,
         ctaText: `Remove ${scan.markersAffected} marker(s)`,
         destructive: true,
       });
       if (!confirmed) return;
 
-      const result = await removeAllPomodoroMarkersInVault(this.app);
+      const result = await removeAllPomodoroMarkersInVault(this.app, loneTime);
       new Notice(
-        `Gentle pomodoro: removed ${result.markersAffected} 🍅 marker(s) in ${result.filesAffected} file(s).`
+        `Gentle pomodoro: removed ${result.markersAffected} ${kind} marker(s) in ${result.filesAffected} file(s).`
       );
     });
   }

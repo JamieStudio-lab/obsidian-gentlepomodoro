@@ -890,10 +890,23 @@ describe("TimerEngine — the 🍅 counter on a task with no 🆔", () => {
     expect(vault.contents[PATH]).toBe("- [ ] Write docs 🍅 3 ⏱️ 1h 15m ⏳ 2026-10-01\n");
   });
 
-  it("writes no time when the time is on and the counter is off", async () => {
+  it("adds the time alone when the time is on and the count is off (two separate settings)", async () => {
     const { vault, stub, timer } = counting("- [ ] Write docs ⏳ 2026-10-01\n");
     stub.settings.incrementPomodoroCountOnFinish = false;
     stub.settings.pomodoroCountShowsTime = true;
+    link(timer, "- [ ] Write docs ⏳ 2026-10-01");
+
+    await focusSession(timer);
+    expect(vault.contents[PATH]).toBe("- [ ] Write docs ⏱️ 25m ⏳ 2026-10-01\n");
+
+    // Found again by its text, which now ends in a time.
+    await focusSession(timer);
+    expect(vault.contents[PATH]).toBe("- [ ] Write docs ⏱️ 50m ⏳ 2026-10-01\n");
+  });
+
+  it("writes nothing with both off", async () => {
+    const { vault, stub, timer } = counting("- [ ] Write docs ⏳ 2026-10-01\n");
+    stub.settings.incrementPomodoroCountOnFinish = false;
     link(timer, "- [ ] Write docs ⏳ 2026-10-01");
 
     await focusSession(timer);

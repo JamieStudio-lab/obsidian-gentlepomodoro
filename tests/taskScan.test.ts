@@ -681,13 +681,29 @@ describe("the marker sweep cannot be re-narrowed to a folder", () => {
       // three lines, so matching the literal text passes or fails on formatting
       // rather than on the parameter list.
       const signature = loader.slice(at, loader.indexOf(")", at)).replace(/\s+/g, "");
-      expect(signature, `${name} must take only the app`).toBe(`exportfunction${name}(app:App`);
+      // Since 0.7.4 also `loneTime`, a boolean: whether a ⏱️ time standing
+      // alone is the plugin's to act on. Still no room for a folder.
+      expect(signature, `${name} must take only the app and loneTime`).toBe(
+        `exportfunction${name}(app:App,loneTime=false`
+      );
     }
   });
 
   it("has no call site that hands one a path", () => {
     // main.ts is where the narrowing lived, so this is where it would return.
-    expect(main).not.toMatch(/InVault\(\s*this\.app,/);
+    // The one second argument is the time setting (0.7.4), a boolean.
+    const calls = [...main.matchAll(/InVault\(([^)]*)\)/g)].map((call) =>
+      call[1].replace(/\s+/g, "")
+    );
+    // Remove all reads it once, into `loneTime`, so the dialog's count and the
+    // delete cannot differ.
+    expect(calls).toHaveLength(7);
+    for (const call of calls) {
+      expect(["this.app,this.settings.pomodoroCountShowsTime", "this.app,loneTime"]).toContain(
+        call
+      );
+    }
+    expect(main).toContain("const loneTime = this.settings.pomodoroCountShowsTime;");
   });
 });
 

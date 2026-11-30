@@ -42,7 +42,8 @@ export const FOCUS_NOTE_PAGE_DESC =
   "A face and a few words after each focus session, and the last one under the task.";
 export const LOG_TABLES_PAGE_DESC =
   "Code for the Dataview plugin that shows your sessions as a table in any note.";
-export const TASKS_PAGE_DESC = "Where the task picker looks, and the 🍅 count on tasks.";
+export const TASKS_PAGE_DESC =
+  "Where the task picker looks, and the 🍅 count and ⏱️ time on tasks.";
 
 const MUSIC_URL_KEYS = ["musicUrl", "musicUrl2", "musicUrl3"] as const;
 

@@ -149,9 +149,9 @@ type SettingsKey = keyof GentlePomoSettings;
 // the two can't drift.
 const POMO_COUNT_TOGGLE_DESC =
   "Beta — edits your task files. Adds a lifetime '🍅 N' marker to the task line each time a linked focus session ends.";
-export const POMO_TIME_TOGGLE_NAME = "Add the focus time";
+export const POMO_TIME_TOGGLE_NAME = "Add the focus time on the task";
 export const POMO_TIME_TOGGLE_DESC =
-  "Needs the count above. Each session adds its focus time beside the count, like '🍅 3 ⏱️ 1h 15m'. The time starts from when you turn this on. Turn it off and the time stops growing; it stays on the task.";
+  "Beta — edits your task files. Adds each linked focus session's time to the task line, like '⏱️ 1h 15m'. Works with or without the count above. While this is on, a ⏱️ time you wrote yourself at the end of a task counts as its focus time. Turn it off and the time stops growing; it stays on the task.";
 const MUSIC_RESUME_DESC =
   "Reopen each link where you paused or left it, including after quitting Obsidian. Press ⏹ — or change the link — to start that one from the top next time. Live streams always start live.";
 const MUSIC_URL_DESC =
@@ -171,7 +171,7 @@ const REMOVE_MARKERS_DESC =
   "Deletes misplaced markers instead, losing their counts. Asks for confirmation first.";
 const REMOVE_ALL_MARKERS_NAME = "Remove all pomodoro count markers";
 const REMOVE_ALL_MARKERS_DESC =
-  "Risky — deletes every 🍅 marker the counter has written, losing all counts, and cannot be undone. Back up your vault first. Asks for confirmation.";
+  "Risky — deletes every 🍅 marker the counter has written, losing all counts and the ⏱️ times beside them, and cannot be undone. While the focus time is on, ⏱️ times that stand alone go too. Back up your vault first. Asks for confirmation.";
 // The two sound rows (0.6.7). Each says when its sound plays, because the
 // time-is-up half depends on the switch below it while Stop and Skip always
 // use it — so the row is never moot, even with that switch off.
