@@ -81,13 +81,21 @@ export interface FocusNoteCardOptions {
    * motion, or a panel not yet armed).
    */
   onClose?: () => void;
+  /**
+   * The dialog: the store has no subject any more (a first-ever focus that
+   * wrote no line), so the card hides and the dialog would stand empty — it
+   * closes instead (review round 1). Never called for the panel.
+   */
+  onEmpty?: () => void;
 }
 
 /**
  * The focus note's card (0.7.1, §9 of the spec): a face, a few words, Save
  * and Clear, under the task button in the timer panel and in the dialog the
  * command opens. Every card reads and writes the plugin's one FocusNoteStore,
- * so two panels and the dialog show the same note.
+ * so two panels and the dialog show the same note. Since 0.7.5 it edits the
+ * store's subject: during a focus, that focus's box (Save keeps the words for
+ * the end, Clear empties it without asking), else the last session's note.
  *
  * Built once, in the constructor, where the caller puts it; nothing is
  * rebuilt afterwards. Its listeners are the component's own (registerDomEvent,
@@ -105,6 +113,7 @@ export interface FocusNoteCardOptions {
  */
 export class FocusNoteCard extends Component {
   readonly sectionEl: HTMLElement;
+  private readonly statusEl: HTMLElement;
   private readonly statusIconEl: HTMLElement;
   private readonly statusTextEl: HTMLElement;
   private readonly sessionEl: HTMLElement;
@@ -141,7 +150,10 @@ export class FocusNoteCard extends Component {
     const header = this.sectionEl.createDiv("gp-note-header");
     const titleRow = header.createDiv("gp-note-title-row");
     titleRow.createSpan({ cls: "gp-note-title", text: FOCUS_NOTE_TITLE, attr: { id: titleId } });
-    const status = titleRow.createSpan({ cls: "gp-note-status", attr: { role: "status" } });
+    const status = (this.statusEl = titleRow.createSpan({
+      cls: "gp-note-status",
+      attr: { role: "status" },
+    }));
     // Its own span, so setting the text never takes the icon with it.
     this.statusIconEl = status.createSpan({ cls: "gp-note-status-icon gp-hidden" });
     setIcon(this.statusIconEl, "check");
@@ -285,19 +297,39 @@ export class FocusNoteCard extends Component {
   }
 
   /**
+   * Whether this card shows now. The dialog shows the store's subject — the
+   * running focus's box, else the last session's card — whenever there is
+   * one; the panel only while the store says the card is shown (the pencil
+   * opened the box during a focus, or a counted end opened the session's
+   * card) and the setting is on (0.7.5).
+   */
+  private wanted(): boolean {
+    const s = this.store;
+    return this.options.surface === "modal"
+      ? s.subject !== null
+      : s.cardShown && this.options.enabled();
+  }
+
+  /**
    * Paint the card from the store, when something it shows has moved. Run by
    * every store change and, on the panel, from the view's applySettings() for
    * the setting — which runs on the 50ms tick, so the key below is what keeps
-   * this from touching the DOM there.
+   * this from touching the DOM there. Nothing in the key moves with the clock
+   * (0.7.5): a running focus is keyed by its Session ID, start and folder,
+   * never by its remaining time.
    */
   sync(): void {
     const s = this.store;
     const target = s.target;
-    const shown =
-      target !== null &&
-      (this.options.surface === "modal" || (s.cardOpen && this.options.enabled()));
+    const running = s.running;
+    const owed = s.targetOwed;
+    const shown = this.wanted();
     const key = JSON.stringify([
       shown,
+      s.subject,
+      running?.sessionId,
+      running?.startMs,
+      running?.logs,
       target?.sessionId,
       target?.logged,
       target?.startMs,
@@ -306,6 +338,8 @@ export class FocusNoteCard extends Component {
       s.saved,
       s.busy,
       s.draft,
+      owed?.waiting,
+      owed?.note,
     ]);
     if (key === this.lastKey) return;
     this.lastKey = key;
@@ -313,14 +347,22 @@ export class FocusNoteCard extends Component {
     else if (shown) this.slotPart.show();
     else this.slotPart.hide();
     if (!shown) this.dropShield();
+    if (!shown && this.options.surface === "modal") {
+      this.options.onEmpty?.();
+      return;
+    }
     const view = shown ? s.view(this.options.moment) : null;
     if (view === null) return;
 
     this.sessionEl.setText(view.sessionLine);
     this.sessionEl.setAttr("title", view.sessionLine);
-    const saved = view.status.startsWith("Saved");
-    this.statusIconEl.toggleClass("gp-hidden", !saved);
+    // The ✓ marks a note in the log, and only that (`written`): "Kept for the
+    // end" and "Waiting for its line" (0.7.5) are not in it yet.
+    this.statusIconEl.toggleClass("gp-hidden", !view.written);
     this.statusTextEl.setText(view.status);
+    // The whole status for a pointer: the words may be cut by the ellipsis.
+    if (view.statusTitle === "") this.statusEl.removeAttribute("title");
+    else this.statusEl.setAttr("title", view.statusTitle);
 
     const hint = view.mode === "hint";
     this.formEl.toggleClass("gp-hidden", hint);
@@ -370,11 +412,7 @@ export class FocusNoteCard extends Component {
    * focus only when the user asked for it.
    */
   focusText(): void {
-    const s = this.store;
-    const wanted =
-      s.target !== null &&
-      (this.options.surface === "modal" || (s.cardOpen && this.options.enabled()));
-    if (!wanted) return;
+    if (!this.wanted()) return;
     const part = this.slotPart;
     const out = () => part !== null && (part.current === "hidden" || part.current === "hiding");
     if (!out()) {
@@ -402,11 +440,18 @@ export class FocusNoteCard extends Component {
    * note are captured here, at the click: the store applies the result only
    * to that session, and re-seeds every card from that note, so a face taken
    * out of the words shows pressed and the box shows the cleaned words.
+   * During a focus (0.7.5) nothing is written: Save marks the words kept for
+   * the end (saveKept), and the end writes the box as it is then.
    */
   private async save(): Promise<void> {
-    const target = this.store.target;
-    if (target === null || !this.store.view(this.options.moment)?.saveActive) return;
+    if (!this.store.view(this.options.moment)?.saveActive) return;
     const { face, text } = noteFromInput(this.store.draft.face, this.textarea.value);
+    if (this.store.running !== null) {
+      this.store.saveKept({ face, text });
+      return;
+    }
+    const target = this.store.target;
+    if (target === null) return;
     await this.store.save(target, { face, text });
   }
 
@@ -415,8 +460,14 @@ export class FocusNoteCard extends Component {
    * only words typed, nothing in the log changes, so they just go.
    */
   private async clear(): Promise<void> {
+    if (!this.store.view(this.options.moment)?.clearActive) return;
+    // During a focus (0.7.5) nothing is in the log yet: the box just empties.
+    if (this.store.running !== null) {
+      this.store.clearKept();
+      return;
+    }
     const target = this.store.target;
-    if (target === null || !this.store.view(this.options.moment)?.clearActive) return;
+    if (target === null) return;
     if (this.store.saved === null) {
       this.store.clearDraft();
       return;
@@ -427,8 +478,11 @@ export class FocusNoteCard extends Component {
       ctaText: "Clear",
       destructive: true,
     });
-    // The next session may have ended while the question was open.
-    if (!confirmed || this.store.target?.sessionId !== target.sessionId) return;
+    // The next session may have ended while the question was open, or a focus
+    // started (0.7.5): that start may have written the box's words, and the
+    // Clear the user was asked about is not carried out over them.
+    if (!confirmed || this.store.running !== null) return;
+    if (this.store.target?.sessionId !== target.sessionId) return;
     await this.store.clear(target);
   }
 }
@@ -438,7 +492,10 @@ export class FocusNoteCard extends Component {
  * to the last session" and the status bar menu (0.7.1), so a note can be kept
  * with the timer panel closed and on a phone. main.ts opens one at a time and
  * chooses the session first (chooseLastSession), so this only shows the
- * store's target.
+ * store's subject: during a focus (0.7.5) the running focus's box, chosen by
+ * nothing, else the target. It follows the subject while open: a focus that
+ * ends turns it into that session's card, and one that starts into the new
+ * focus's box.
  *
  * Escape or a click outside closes it; the draft stays in the store. Closed
  * at unload with the other session dialogs (main.ts's sessionDialogs).
@@ -466,6 +523,8 @@ export class FocusNoteModal extends Modal {
       // Read when a time is shown, not when the dialog is built.
       moment: (input) => moment(input),
       enabled: () => true,
+      // With no subject left the dialog would be empty: it closes.
+      onEmpty: () => this.close(),
     });
     this.card.load();
   }

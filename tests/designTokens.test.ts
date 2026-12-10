@@ -1756,6 +1756,28 @@ describe("the focus note's card and the segmented buttons out-rank app.css (0.7.
     }
   });
 
+  it("lets the status shrink to an ellipsis, so the ✕ stays inside the card (0.7.5)", () => {
+    // "Kept for the end" and "Waiting for its line" are longer than "Saved":
+    // in a narrow sidebar the title row would push the ✕ out of the card.
+    const status = ruleNamed(".gp-note-status");
+    expect(declOf(status, "min-width")).toBe("0");
+    expect(declOf(status, "overflow")).toBe("hidden");
+    expect(declOf(status, "white-space")).toBe("nowrap");
+    // A zero basis: the status gives way, not the title, which would wrap.
+    expect(declOf(status, "flex")).toBe("1 1 0");
+    expect(declOf(status, "justify-content")).toBe("flex-end");
+    const words = ruleNamed(".gp-note-status-text");
+    expect(declOf(words, "min-width")).toBe("0");
+    expect(declOf(words, "overflow")).toBe("hidden");
+    expect(declOf(words, "text-overflow")).toBe("ellipsis");
+    expect(declOf(words, "white-space")).toBe("nowrap");
+    // The ✕ never shrinks, and the title row does not wrap.
+    expect(declOf(ruleNamed(".gp-note .gp-note-title-row button.gp-note-close"), "flex")).toBe(
+      "none"
+    );
+    expect(declOf(ruleNamed(".gp-note-title-row"), "flex-wrap")).toBeUndefined();
+  });
+
   it("drops the card's frame in the dialog by specificity, not by order", () => {
     const modal = ruleNamed(".gp-note.gp-note-in-modal");
     expect(compare(specificity(modal.sel), specificity(".gp-note"))).toBeGreaterThan(0);

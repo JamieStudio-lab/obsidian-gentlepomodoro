@@ -29,6 +29,7 @@ import {
   readLogTail,
   readLogTime,
   readSessionNote,
+  sessionNoteLine,
   replaceTaskValue,
   resolveDayStartHour,
   sanitizeAlias,
@@ -1584,6 +1585,42 @@ describe("lastSessionNoteTarget (0.7.1)", () => {
     expect(lastSessionNoteTarget(line)?.taskName).toBe(NO_TASK_LABEL);
     const bare = noteFocus(NOTE_ID, "x").replace("[[Projects/Docs.md|x]]", "No Task");
     expect(lastSessionNoteTarget(bare)?.taskName).toBe(NO_TASK_LABEL);
+  });
+});
+
+describe("sessionNoteLine (0.7.5)", () => {
+  it("is the session's last focus line — setSessionNote's — past the properties", () => {
+    expect(sessionNoteLine(NOTE_DAY, NOTE_ID)).toEqual({
+      sessionId: NOTE_ID,
+      start: "2026-11-03 10:00:00",
+      end: "2026-11-03 10:25:00",
+      taskName: "Part three",
+    });
+    // The one in a property is no line; the follow-up's own is.
+    expect(sessionNoteLine(NOTE_DAY, OTHER_ID)?.taskName).toBe(`Follow up ${NOTE_ID}`);
+    const onlyInProperty = [...NOTE_PROPERTIES, noteFocus(NOTE_ID, "Mine"), ""].join("\n");
+    expect(sessionNoteLine(onlyInProperty, OTHER_ID)).toBeNull();
+  });
+
+  it("finds nothing where setSessionNote would write nothing", () => {
+    for (const id of ["s222222222", REST_ID, "s7k2"]) {
+      expect(sessionNoteLine(NOTE_DAY, id), id).toBeNull();
+      expect(setSessionNote(NOTE_DAY, id, { face: "meh", text: "" }), id).toBeNull();
+    }
+    expect(sessionNoteLine(V1_FOCUS, NOTE_ID)).toBeNull();
+    expect(sessionNoteLine("", NOTE_ID)).toBeNull();
+  });
+
+  it("gives the times as written, read or not", () => {
+    const odd = noteFocus(NOTE_ID, "x").replace("2026-11-03 10:00:00", "soon");
+    expect(sessionNoteLine(odd, NOTE_ID)).toMatchObject({
+      start: "soon",
+      end: "2026-11-03 10:25:00",
+    });
+    const none = noteFocus(NOTE_ID, "x").replace("[End:: 2026-11-03 10:25:00] ", "");
+    expect(sessionNoteLine(none, NOTE_ID)?.end).toBe("");
+    const bare = noteFocus(NOTE_ID, "x").replace("[[Projects/Docs.md|x]]", "No Task");
+    expect(sessionNoteLine(bare, NOTE_ID)?.taskName).toBe(NO_TASK_LABEL);
   });
 });
 

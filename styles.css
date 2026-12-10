@@ -4036,10 +4036,19 @@ body {
   color: var(--text-muted);
 }
 
+/* min-width and overflow (0.7.5): the status may shrink, so the ✕ (flex:
+   none) always stays inside the card; its words end in an ellipsis, and the
+   card puts the whole of them in the status's `title`. A zero basis, so it is
+   the status that gives way in a narrow card, never the title (which would
+   wrap to two lines); flex-end keeps its words next to the ✕. */
 .gp-note-status {
   display: inline-flex;
+  flex: 1 1 0;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--gp-space-1);
+  min-width: 0;
+  overflow: hidden;
   font-size: var(--gp-text-micro);
   color: var(--text-muted);
   white-space: nowrap;
@@ -4047,6 +4056,15 @@ body {
 
 .gp-note-status-icon {
   display: inline-flex;
+}
+
+/* The words cut with an ellipsis (0.7.5). min-width: 0 lets this flex item
+   shrink below its text at all. */
+.gp-note-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The panel's ✕ (0.7.3), at the title row's right end; the status sits just

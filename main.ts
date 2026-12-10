@@ -190,13 +190,32 @@ export default class GentlePomoPlugin extends Plugin {
         new Notice(message);
       },
       now: () => Date.now(),
+      // The day window of owed notes (0.7.5): today or the day before, as the
+      // log names its days.
+      recentDay: (ms) => {
+        const { dayStartHour } = this.settings;
+        const day = logicalDate(moment(ms), dayStartHour);
+        return (
+          day === logicalDate(moment(), dayStartHour) ||
+          day === logicalDateBefore(moment(), dayStartHour, 1)
+        );
+      },
     });
     this.logManager.setFocusNoteHooks({
       ended: (target) => {
         this.focusNotes.ended(target);
       },
-      focusStarted: () => {
-        this.focusNotes.focusStarted();
+      focusStarted: (open) => {
+        this.focusNotes.focusStarted(open);
+      },
+      focusClosed: (sessionId) => {
+        this.focusNotes.focusClosed(sessionId);
+      },
+      recovered: (target) => {
+        this.focusNotes.recovered(target);
+      },
+      linesWritten: (sessionIds) => {
+        this.focusNotes.linesWritten(sessionIds);
       },
     });
     this.logTools = new LogTools({
@@ -505,9 +524,20 @@ export default class GentlePomoPlugin extends Plugin {
       this.timer.prepareEndCues();
       // Lines a write failed on (F53), and sessions an earlier run left open
       // (F23). After layout-ready: the vault index is complete, and a dialog
-      // has a window to open in.
-      void this.logManager.retryUnwrittenLines();
-      void this.offerUnfinishedSessions();
+      // has a window to open in. In this order (0.7.5): the retry, then the
+      // focus notes still owed, then the look for the lines of parked notes —
+      // an end written as Obsidian closed — and only then the dialog, which
+      // no longer asks about a session whose line it found. A step that
+      // throws is logged and the dialog still opens: before 0.7.5 it ran
+      // beside the retry and depended on nothing.
+      void this.logManager
+        .retryUnwrittenLines()
+        .then(() => {
+          this.focusNotes.flushOwed();
+          return this.settleParkedNotes();
+        })
+        .catch((e: unknown) => logger.error("Startup look for focus notes failed:", e))
+        .then(() => this.offerUnfinishedSessions());
       // A goal change a quit or an update cut short (LogManager.goalChanged),
       // into the file of the day it was made on.
       void this.logManager.writeWaitingGoals();
@@ -691,16 +721,22 @@ export default class GentlePomoPlugin extends Plugin {
   }
 
   /**
-   * The focus note of "the last session" in a dialog — the command and the
-   * status bar menu (0.7.1). Which session is chooseLastSession's call: this
-   * device's own while it is the newest of today's and yesterday's, else the
-   * newest focus line in those files. One dialog at a time: while it is open
-   * this does nothing more, as it is already in front.
+   * The focus note of "the last session" in a dialog — the command, the
+   * status bar menu and the settings button (0.7.1). Which session is
+   * chooseLastSession's call: this device's own while it is the newest of
+   * today's and yesterday's, else the newest focus line in those files.
+   * During a focus (0.7.5) the dialog is that focus's box and no session is
+   * chosen. One dialog at a time: while it is open this does nothing more, as
+   * it is already in front.
    */
   async openFocusNote(): Promise<void> {
     if (this.focusNoteDialog) return;
-    const chosen = await this.chooseFocusNoteSession(() => !this.unloaded && !this.focusNoteDialog);
-    if (!chosen) return;
+    if (this.focusNotes.running === null) {
+      const chosen = await this.chooseFocusNoteSession(
+        () => !this.unloaded && !this.focusNoteDialog
+      );
+      if (!chosen) return;
+    }
     const dialog = new FocusNoteModal(this.app, this.focusNotes, this.sessionDialogs, () => {
       if (this.focusNoteDialog === dialog) this.focusNoteDialog = null;
     });
@@ -712,11 +748,17 @@ export default class GentlePomoPlugin extends Plugin {
    * The panel's pencil (0.7.3): the card for "the last session" comes back in
    * the timer panel — the session openFocusNote's dialog would show, chosen
    * the same way — with its draft as it was. True when the card is open.
+   * During a focus (0.7.5) the box of that focus opens instead: no session is
+   * chosen, so no read and no Notice.
    */
   async reopenFocusNoteCard(): Promise<boolean> {
     if (!this.settings.focusNoteEnabled) {
       new Notice(FOCUS_NOTE_OFF_NOTICE);
       return false;
+    }
+    if (this.focusNotes.running !== null) {
+      this.focusNotes.openCard();
+      return true;
     }
     const chosen = await this.chooseFocusNoteSession(() => !this.unloaded);
     if (!chosen) return false;
@@ -815,6 +857,9 @@ export default class GentlePomoPlugin extends Plugin {
     // log manager never ran it); its line is written, and the command finds
     // it as the newest in the file.
     if (this.logManager) this.logManager.setFocusNoteHooks(null);
+    // And the store goes quiet (0.7.5): a late save of this one would write
+    // over the reloaded store's kept and owed notes (one key, two stores).
+    if (this.focusNotes) this.focusNotes.dispose();
 
     // Best effort — saveSettings is async and a hard quit may cut it short,
     // which is what the MUSIC_POSITION_SAVE_MS interval backstops.
@@ -1133,7 +1178,8 @@ export default class GentlePomoPlugin extends Plugin {
       }
     });
     const time = resolveStatusBarTime(this.settings.statusBarTime);
-    for (const entry of statusMenuEntries(state, time, this.settings.focusNoteEnabled)) {
+    const focusOpen = this.focusNotes.running !== null;
+    for (const entry of statusMenuEntries(state, time, this.settings.focusNoteEnabled, focusOpen)) {
       if (entry === null) {
         menu.addSeparator();
         continue;
@@ -1388,6 +1434,29 @@ export default class GentlePomoPlugin extends Plugin {
    *  through (desktop only); `gapMs` is the time not counted. */
   notifySleepPause(gapMs: number): void {
     new Notice(sleepPauseMessage(gapMs));
+  }
+
+  /**
+   * The startup look for the focus notes an earlier run parked (0.7.5): a
+   * line found is given its note, with no card; a session that will write no
+   * line frees its note to carry. Never rejects: the recovery dialog waits on
+   * it.
+   */
+  private async settleParkedNotes(): Promise<void> {
+    try {
+      await this.focusNotes.settleParked({
+        find: (sessionId, startMs) => this.logManager.findSessionLine(sessionId, startMs),
+        exists: (sessionId, startMs) => this.logManager.hasSessionLine(sessionId, startMs),
+        unfinished: (sessionId) =>
+          this.logManager.unfinishedSessions().some((s) => s.sessionId === sessionId),
+        stillWanted: () => !this.unloaded,
+        failed: (sessionId, e) => {
+          logger.warn(`Could not look for the line of focus ${sessionId}`, e);
+        },
+      });
+    } catch (e) {
+      logger.error("Could not settle the focus notes left from an earlier run", e);
+    }
   }
 
   /**

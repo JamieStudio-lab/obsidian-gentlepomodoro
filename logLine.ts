@@ -1155,15 +1155,30 @@ export function lastSessionNoteTarget(content: string): SessionNoteLine | null {
   for (let i = rows.length - 1; i >= from; i--) {
     const line = sessionLine(rows[i]);
     if (!line) continue;
-    const values = line.parsed.values;
-    return {
-      sessionId: line.sessionId,
-      start: values.get("Start") ?? "",
-      end: values.get("End") ?? "",
-      taskName: line.parsed.task?.name ?? NO_TASK_LABEL,
-    };
+    return noteLineOf(line.parsed, line.sessionId);
   }
   return null;
+}
+
+/**
+ * Session `sessionId`'s last focus line in `content` — the line its note goes
+ * on (setSessionNote's) — or null when no such line is in it (0.7.5: the
+ * startup look and the recovery dialog find a focus's line by its Session ID).
+ */
+export function sessionNoteLine(content: string, sessionId: string): SessionNoteLine | null {
+  const { rows, from } = bodyRows(content);
+  const target = lastSessionRow(rows, from, sessionId);
+  return target ? noteLineOf(target.parsed, sessionId) : null;
+}
+
+function noteLineOf(parsed: ParsedLogLine, sessionId: string): SessionNoteLine {
+  const values = parsed.values;
+  return {
+    sessionId,
+    start: values.get("Start") ?? "",
+    end: values.get("End") ?? "",
+    taskName: parsed.task?.name ?? NO_TASK_LABEL,
+  };
 }
 
 /** A focus note found on a log line (newestFocusNote), with its session. */

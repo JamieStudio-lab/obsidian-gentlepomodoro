@@ -12,6 +12,7 @@ import {
   type FocusNoteHost,
   type FocusNoteTarget,
   type NoteWriteResult,
+  type OpenFocus,
 } from "../focusNote";
 import {
   CLEAR_NOTE_TITLE,
@@ -23,6 +24,7 @@ import {
 } from "../focusNoteCard";
 import type { FocusNote } from "../logLine";
 import type { MomentFactory } from "../momentTypes";
+import { SlotGroup } from "../slotMotion";
 import { memoryStorage } from "./memoryStorage";
 import { callbackBody } from "./sourceText";
 
@@ -37,6 +39,8 @@ const moment = createRequire(import.meta.url)("moment") as MomentFactory;
 
 const ID = "s000000001";
 const at = (h: number, m: number) => new Date(2026, 10, 3, h, m).getTime();
+/** The focus that opens after the target's end (0.7.5: focusStarted takes it). */
+const openFocus = (): OpenFocus => ({ sessionId: "s000000009", startMs: at(10, 35), logs: true });
 const target = (overrides: Partial<FocusNoteTarget> = {}): FocusNoteTarget => ({
   sessionId: ID,
   path: "Logs/2026-11-03-gentle-pomodoro-log.md",
@@ -46,6 +50,9 @@ const target = (overrides: Partial<FocusNoteTarget> = {}): FocusNoteTarget => ({
   taskName: "Write docs #task/research/paper",
   ...overrides,
 });
+
+/** Every Notice a card test's store posted, in order; emptied before each test. */
+const noticesSeen: string[] = [];
 
 function host() {
   const writes: { target: FocusNoteTarget; note: FocusNote | null }[] = [];
@@ -59,7 +66,9 @@ function host() {
         settle = done;
       });
     },
-    notice: () => undefined,
+    notice: (message) => {
+      noticesSeen.push(message);
+    },
     now: () => at(10, 27),
   };
   return {
@@ -174,6 +183,7 @@ const flush = async () => {
 };
 
 beforeEach(() => {
+  noticesSeen.length = 0;
   enabled = true;
   Platform.isMacOS = false;
   stubFocus.el = null;
@@ -358,7 +368,7 @@ describe("when the panel shows the card", () => {
     store.ended(target());
     expect(c.shown()).toBe(true);
     // A pause, a break, a reload: the card stays. A focus start closes it.
-    store.focusStarted();
+    store.focusStarted(openFocus());
     expect(c.shown()).toBe(false);
   });
 
@@ -377,7 +387,7 @@ describe("when the panel shows the card", () => {
   it("is always shown in the dialog, for the store's session", () => {
     const store = new FocusNoteStore(host().h);
     store.ended(target());
-    store.focusStarted();
+    store.focusStarted(openFocus());
     enabled = false;
     const c = mount(store, "modal");
     expect(c.section.classes).toContain("gp-note-in-modal");
@@ -742,7 +752,7 @@ describe("in the timer panel, the box shields Mod+Enter from Obsidian's hotkeys"
     expect(a.stack).toHaveLength(1);
     // The next focus starts on its own while the user types: the card hides,
     // and a browser may drop the caret without a blur event.
-    store.focusStarted();
+    store.focusStarted(openFocus());
     expect(c.shown()).toBe(false);
     expect(a.stack).toEqual([]);
     expect(keymapWalk(a.top(), "Mod", "Enter")).toBe(false);
@@ -920,6 +930,370 @@ describe("the card's sync", () => {
   });
 });
 
+describe("during a focus (0.7.5)", () => {
+  const RUN = "s000000009";
+  /** The focus that ends: the target the log manager hands `ended`. */
+  const runTarget = (overrides: Partial<FocusNoteTarget> = {}): FocusNoteTarget =>
+    target({ sessionId: RUN, startMs: at(10, 35), endMs: at(11, 0), ...overrides });
+  const status = (c: ReturnType<typeof mount>) => one(c.section, "gp-note-status");
+  // No Notice during a focus (section 4): every test here, pencil to end,
+  // must leave the store's notices empty.
+  afterEach(() => {
+    expect(noticesSeen).toEqual([]);
+  });
+
+  it("the pencil opens the running focus's box, never the last session's card", () => {
+    const hs = host();
+    const store = new FocusNoteStore(hs.h);
+    const c = mount(store);
+    store.ended(target());
+    c.type("about the last session");
+    store.focusStarted(openFocus());
+    // A start closes the session's card, and opens nothing by itself.
+    expect(c.shown()).toBe(false);
+    store.openCard();
+    expect(c.shown()).toBe(true);
+    expect(c.session().text).toBe(`This focus · from ${moment(at(10, 35)).format("LT")}`);
+    // The box is the focus's own, empty: the session's words went to its line.
+    expect(c.textarea.value).toBe("");
+    expect(store.cardOpen).toBe(false);
+    // The focus writes no line: the box closes with it, and the session's
+    // card does not come back on its own.
+    store.focusClosed(RUN);
+    expect(c.shown()).toBe(false);
+    expect(store.cardOpen).toBe(false);
+  });
+
+  it("fresh: nothing to save or clear, no status, no ✓; typed: kept for the end, still no ✓", () => {
+    const hs = host();
+    const store = new FocusNoteStore(hs.h);
+    const c = mount(store);
+    store.focusStarted(openFocus());
+    store.openCard();
+    expect(c.save.attrs["aria-disabled"]).toBe("true");
+    expect(c.clear.attrs["aria-disabled"]).toBe("true");
+    expect(c.status()).toBe("");
+    expect(status(c).attrs.title).toBeUndefined();
+    expect(c.statusIcon().classes).toContain("gp-hidden");
+
+    c.click(c.face("meh"));
+    c.type("refs are a mess");
+    expect(c.status()).toBe("Kept for the end");
+    expect(status(c).attrs.title).toBe("Saved when this focus ends");
+    expect(c.statusIcon().classes).toContain("gp-hidden");
+    expect(c.save.attrs["aria-disabled"]).toBe("false");
+    expect(c.clear.attrs["aria-disabled"]).toBe("false");
+    expect(c.save.text).toBe("Save");
+    expect(hs.writes).toEqual([]);
+  });
+
+  it("Save and Mod+Enter keep the words for the end: no write, Update, still no ✓", () => {
+    const hs = host();
+    const store = new FocusNoteStore(hs.h);
+    const c = mount(store);
+    store.focusStarted(openFocus());
+    store.openCard();
+    c.type("one  [x]");
+    c.click(c.save);
+    expect(hs.writes).toEqual([]);
+    // Cleaned as the line will store it, and the box re-seeded.
+    expect(store.saved).toMatchObject({ face: null, text: "one (x)" });
+    expect(c.textarea.value).toBe("one (x)");
+    expect(c.save.text).toBe("Update");
+    expect(c.save.attrs["aria-disabled"]).toBe("true");
+    expect(c.status()).toBe("Kept for the end");
+    expect(c.statusIcon().classes).toContain("gp-hidden");
+
+    c.type("one (x) and two");
+    expect(c.key({ ctrlKey: true })).toBe(true);
+    expect(hs.writes).toEqual([]);
+    expect(store.saved).toMatchObject({ text: "one (x) and two" });
+    expect(c.save.attrs["aria-disabled"]).toBe("true");
+  });
+
+  it("Clear empties the box at once, a Saved note too: no question, no write", () => {
+    const hs = host();
+    const store = new FocusNoteStore(hs.h);
+    const c = mount(store);
+    store.focusStarted(openFocus());
+    store.openCard();
+    c.click(c.face("smile"));
+    c.type("going well");
+    c.click(c.save);
+    c.click(c.clear);
+    expect(Modal.opened).toBeNull();
+    expect(hs.writes).toEqual([]);
+    expect(store.saved).toBeNull();
+    expect(store.draft).toEqual({ face: null, text: "" });
+    expect(c.textarea.value).toBe("");
+    expect(c.pressed()).toEqual([]);
+    expect(c.status()).toBe("");
+  });
+
+  it("shows the hint, not the form, for a focus with no log folder", () => {
+    const store = new FocusNoteStore(host().h);
+    const c = mount(store);
+    store.focusStarted({ ...openFocus(), logs: false });
+    store.openCard();
+    expect(c.shown()).toBe(true);
+    expect(one(c.section, "gp-note-form").classes).toContain("gp-hidden");
+    expect(one(c.section, "gp-note-empty").classes).not.toContain("gp-hidden");
+  });
+
+  it("waits for its line without the ✓, and draws it only once the note is in the log", async () => {
+    const hs = host();
+    const store = new FocusNoteStore(hs.h);
+    const c = mount(store);
+    store.focusStarted(openFocus());
+    store.openCard();
+    c.type("queued words");
+    store.ended(runTarget({ logged: "queued" }));
+    expect(hs.writes).toEqual([
+      { target: runTarget({ logged: "queued" }), note: { face: null, text: "queued words" } },
+    ]);
+    expect(c.status()).toBe("Saving…");
+    expect(c.statusIcon().classes).toContain("gp-hidden");
+    await hs.settle("waiting");
+    expect(c.status()).toBe("Waiting for its line");
+    expect(status(c).attrs.title).toBe("Saved when its line is in the log");
+    expect(c.statusIcon().classes).toContain("gp-hidden");
+    store.linesWritten([RUN]);
+    await hs.settle("saved");
+    expect(c.status()).toMatch(/^Saved /);
+    expect(status(c).attrs.title).toBe(c.status());
+    expect(c.statusIcon().classes).not.toContain("gp-hidden");
+  });
+
+  it("asks nothing and writes nothing for a Clear answered after a focus started", async () => {
+    const hs = host();
+    const store = new FocusNoteStore(hs.h);
+    const c = mount(store, "modal");
+    store.ended(target());
+    c.type("stuck");
+    c.click(c.save);
+    await hs.settle("saved");
+    c.click(c.clear);
+    const modal = Modal.opened as unknown as {
+      contentEl: { settings: { components: { click?: () => void }[] }[] };
+    };
+    store.focusStarted(openFocus());
+    modal.contentEl.settings[0].components[1].click?.();
+    await flush();
+    expect(hs.writes).toHaveLength(1);
+    expect(store.target?.sessionId).toBe(ID);
+  });
+
+  it("the dialog shows the running focus's box even with no session logged before", () => {
+    const store = new FocusNoteStore(host().h);
+    store.focusStarted(openFocus());
+    enabled = false;
+    const c = mount(store, "modal");
+    expect(store.target).toBeNull();
+    expect(c.shown()).toBe(true);
+    expect(c.session().text).toBe(`This focus · from ${moment(at(10, 35)).format("LT")}`);
+    c.type("first ever");
+    c.click(c.save);
+    expect(store.saved).toMatchObject({ text: "first ever" });
+    c.click(c.clear);
+    expect(store.draft).toEqual({ face: null, text: "" });
+    // The focus writes no line: nothing left to show.
+    store.focusClosed(RUN);
+    expect(c.shown()).toBe(false);
+  });
+
+  it("the dialog follows the subject across a focus start and its end (Q7)", async () => {
+    const hs = host();
+    const store = new FocusNoteStore(hs.h);
+    store.ended(target());
+    store.focusStarted(openFocus());
+    store.focusClosed(RUN);
+    const c = mount(store, "modal");
+    // No focus: the last session's card.
+    expect(c.session().text).toContain("Write docs");
+    c.type("half a thought");
+    store.focusStarted(openFocus());
+    // The new focus's box; the session's words written to its own line.
+    expect(c.shown()).toBe(true);
+    expect(c.session().text).toBe(`This focus · from ${moment(at(10, 35)).format("LT")}`);
+    expect(c.textarea.value).toBe("");
+    expect(hs.writes).toEqual([{ target: target(), note: { face: null, text: "half a thought" } }]);
+    await hs.settle("saved");
+    c.type("during the focus");
+    store.ended(runTarget());
+    // The focus's own card now, its words being written.
+    expect(c.session().text).toContain("Write docs");
+    expect(c.session().text).toContain(moment(at(11, 0)).format("LT"));
+    expect(c.textarea.value).toBe("during the focus");
+    expect(hs.writes[1]).toEqual({
+      target: runTarget(),
+      note: { face: null, text: "during the focus" },
+    });
+    await hs.settle("saved");
+    expect(c.status()).toMatch(/^Saved /);
+    expect(c.statusIcon().classes).not.toContain("gp-hidden");
+  });
+
+  it("repaints when only the subject moves: a focus closing, the next one starting, its folder", () => {
+    const store = new FocusNoteStore(host().h);
+    store.ended(target());
+    store.focusStarted(openFocus());
+    const c = mount(store, "modal");
+    const line = (ms: number) => `This focus · from ${moment(ms).format("LT")}`;
+    expect(c.session().text).toBe(line(at(10, 35)));
+    // Empty boxes on both sides: only the subject differs.
+    store.focusClosed(RUN);
+    expect(c.session().text).toContain("Write docs");
+    store.focusStarted({ sessionId: "s00000000a", startMs: at(10, 40), logs: true });
+    expect(c.session().text).toBe(line(at(10, 40)));
+    store.focusClosed("s00000000a");
+    store.focusStarted({ sessionId: "s00000000b", startMs: at(10, 45), logs: true });
+    store.focusClosed("s00000000b");
+    store.focusStarted({ sessionId: "s00000000c", startMs: at(10, 45), logs: false });
+    expect(one(c.section, "gp-note-empty").classes).not.toContain("gp-hidden");
+  });
+
+  it("repaints when only the owed note moves: a waiting note taken back by a Fix", async () => {
+    const hs = host();
+    const store = new FocusNoteStore(hs.h);
+    const c = mount(store);
+    store.focusStarted(openFocus());
+    store.openCard();
+    c.type("queued words");
+    store.ended(runTarget({ logged: "queued" }));
+    await hs.settle("waiting");
+    expect(c.status()).toBe("Waiting for its line");
+    // Review or Fix decided the line has no note: nothing is owed now.
+    store.lineEdited(RUN, null);
+    expect(c.status()).toBe("Not saved");
+  });
+
+  it("touches no DOM across a running focus's ticks: nothing in the key moves with the clock", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(at(10, 36));
+      const store = new FocusNoteStore(host().h);
+      const c = mount(store);
+      store.focusStarted(openFocus());
+      store.openCard();
+      c.type("words");
+      const text = one(c.section, "gp-note-status-text");
+      text.setText("scribbled over");
+      c.session().setText("scribbled too");
+      for (let i = 0; i < 50; i++) {
+        vi.setSystemTime(at(10, 36) + i * 50);
+        c.card.sync();
+      }
+      vi.setSystemTime(at(11, 30));
+      c.card.sync();
+      expect(text.text).toBe("scribbled over");
+      expect(c.session().text).toBe("scribbled too");
+      // What it shows moved: painted again.
+      c.type("words and more");
+      expect(text.text).toBe("Kept for the end");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never takes focus on its own, at a start, an end or a re-seed", () => {
+    const store = new FocusNoteStore(host().h);
+    const c = mount(store);
+    store.ended(target());
+    store.focusStarted(openFocus());
+    store.openCard();
+    c.type("x");
+    store.ended(runTarget());
+    store.focusStarted({ ...openFocus(), sessionId: "s00000000a" });
+    expect(stubFocus.el).toBeNull();
+    // Only the pencil's focusText does.
+    store.openCard();
+    c.card.focusText();
+    expect(stubFocus.el).toBe(c.textarea);
+  });
+});
+
+describe("the note slot at a time-up end (0.7.5): no new motion at the zero crossing", () => {
+  /** A slot armed for motion, and the card's section able to animate. */
+  function slotted(store: FocusNoteStore) {
+    const group = new SlotGroup({
+      reduceMotion: () => false,
+      measure: () => ({
+        height: 120,
+        marginTop: 0,
+        marginBottom: 0,
+        paddingTop: 12,
+        paddingBottom: 12,
+        borderTop: 1,
+        borderBottom: 1,
+        opacity: 1,
+      }),
+      rowGap: () => 12,
+    });
+    const parent = stubEl("gp-controls");
+    const card = new FocusNoteCard(parent as unknown as HTMLElement, store, {
+      surface: "panel",
+      app: quietApp() as never,
+      moment,
+      enabled: () => enabled,
+      slot: group,
+    });
+    card.load();
+    group.arm();
+    const section = parent.children[0];
+    const moves: { keyframes: Keyframe[]; duration: number; land(): Promise<void> }[] = [];
+    (section as unknown as { animate: unknown }).animate = (
+      keyframes: Keyframe[],
+      options: { duration: number }
+    ) => {
+      let land: () => void = () => undefined;
+      const finished = new Promise<void>((resolve) => (land = resolve));
+      moves.push({
+        keyframes,
+        duration: options.duration,
+        land: async () => {
+          land();
+          await flush();
+        },
+      });
+      return { finished, cancel: () => undefined };
+    };
+    return { section, moves, shown: () => !section.classes.includes("gp-hidden") };
+  }
+  const RUN = "s000000009";
+  const runTarget = () => target({ sessionId: RUN, startMs: at(10, 35), endMs: at(11, 0) });
+
+  it("the box open at the end: the card stays as it is, no fold and no unfold", async () => {
+    const store = new FocusNoteStore(host().h);
+    const p = slotted(store);
+    store.focusStarted(openFocus());
+    store.openCard();
+    expect(p.moves).toHaveLength(1);
+    await p.moves[0].land();
+    store.setDraft("smile", "went well");
+    store.ended(runTarget());
+    expect(store.cardShown).toBe(true);
+    expect(p.shown()).toBe(true);
+    expect(p.moves).toHaveLength(1);
+  });
+
+  it("the box closed at the end: the card unfolds exactly as 0.7.4's does", async () => {
+    const old = new FocusNoteStore(host().h);
+    const before = slotted(old);
+    old.ended(runTarget());
+
+    const store = new FocusNoteStore(host().h);
+    const now = slotted(store);
+    store.focusStarted(openFocus());
+    store.setDraft("meh", "kept, box closed");
+    expect(now.moves).toHaveLength(0);
+    store.ended(runTarget());
+    expect(now.moves).toHaveLength(1);
+    expect(before.moves).toHaveLength(1);
+    expect(now.moves[0].keyframes).toEqual(before.moves[0].keyframes);
+    expect(now.moves[0].duration).toBe(before.moves[0].duration);
+  });
+});
+
 describe("FocusNoteModal", () => {
   it("builds the card in the dialog on open, and unloads it on close", () => {
     const store = new FocusNoteStore(host().h);
@@ -939,6 +1313,21 @@ describe("FocusNoteModal", () => {
     expect(section.listeners.click).toEqual([]);
     // No listener left on the store for the dialog's card.
     expect((store as unknown as { listeners: Set<unknown> }).listeners.size).toBe(0);
+  });
+
+  it("closes itself when its subject goes: a first focus that writes no line (review round 1)", () => {
+    const store = new FocusNoteStore(host().h);
+    store.focusStarted(openFocus());
+    const closed = vi.fn();
+    const modal = new FocusNoteModal({} as never, store, undefined, closed);
+    modal.open();
+    expect(closed).not.toHaveBeenCalled();
+    store.focusClosed(openFocus().sessionId);
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect((store as unknown as { listeners: Set<unknown> }).listeners.size).toBe(0);
+    // A later change reaches no card and closes nothing twice.
+    store.focusStarted(openFocus());
+    expect(closed).toHaveBeenCalledTimes(1);
   });
 });
 
