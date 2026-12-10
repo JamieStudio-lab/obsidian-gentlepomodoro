@@ -4,6 +4,50 @@ All notable changes to **Gentle Pomodoro** are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.5] — 2026-12-09
+
+**Write the focus note while you focus.**
+This reverses 0.7.1, which said nothing changes while a focus is running.
+
+### Added
+
+- **Open the note box during a focus.** While a focus runs or is paused, the
+  pencil in the timer panel, the command **Add a note to the last session**
+  and the status bar menu entry open the note box for _that focus_. The box
+  never opens by itself: no card, no Notice, nothing at the moment time is up.
+  It is the same card as before, faces included. Needs **Offer a focus note**
+  on and a log folder. With no log folder it shows the hint, as after a focus.
+  - Words are kept as typed, on this device, through a restart.
+  - **Save** during a focus only marks the words as kept (the card says "Kept
+    for the end"). It is not needed: **whatever is in the box when the focus
+    ends is saved to that session's line, Saved or not.** An empty box writes
+    nothing. The card then opens as it does today, showing the note as saved.
+  - If the line is still waiting in the retry queue, the card says "Waiting
+    for its line" and the note is written when the line lands.
+  - A focus that logs nothing (under a minute, or Reset) carries its words
+    into the next focus, so nothing is lost.
+  - After a restart in the middle of a focus, **Log it** (and **Log up to
+    planned end**) in the recovery dialog also writes the kept note onto the
+    recovered line.
+
+### Changed
+
+- **Unsaved words for the last session are now saved to its line when the next
+  focus starts.** Before, they stayed as a draft, the card said "isn't saved
+  yet", and the next end dropped them. Now they are written quietly, whether
+  the card is open or closed with ✕, and the "isn't saved yet" notice is gone.
+  If the write can't land yet, it is tried again later.
+- **The note box can be written during a focus.** 0.7.1 promised the opposite.
+  The panel still shows nothing new on its own, but the pencil, the command
+  and the menu now reach the running focus.
+- The card's status line is cut with an ellipsis in a narrow card, so the ✕
+  stays in reach.
+
+### Fixed
+
+- A focus whose line was written just as Obsidian closed is no longer offered
+  by the recovery dialog after the restart, so **Log it** can't log it twice.
+
 ## [0.7.4] — 2026-11-30
 
 **The time you have focused on a task, written on the task.**
