@@ -374,9 +374,7 @@ describe("the menu", () => {
 
   it("offers a note on the last session after today's log, only while the note is offered", () => {
     // Two arguments, as every call before 0.7.1: no note.
-    expect(titles(statusMenuEntries(idle, "hidden"))).not.toContain(
-      "Add a note to the last session"
-    );
+    expect(titles(statusMenuEntries(idle, "hidden"))).not.toContain("Add a focus note");
     expect(titles(statusMenuEntries(running, "clock", false))).toEqual(
       titles(statusMenuEntries(running, "clock"))
     );
@@ -385,7 +383,7 @@ describe("the menu", () => {
       const at = entries.findIndex((e) => e?.action === "log");
       expect(entries[at + 1]).toEqual({
         action: "note",
-        title: "Add a note to the last session",
+        title: "Add a focus note",
         icon: "notebook-pen",
       });
       // Nothing else moved.

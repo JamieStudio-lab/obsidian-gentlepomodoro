@@ -3505,7 +3505,7 @@ describe("main.ts wires the focus note", () => {
     expect(command).toContain(
       "checkCallback: (checking: boolean) => { if (!this.settings.focusNoteEnabled) return false; if (!checking) void this.openFocusNote(); return true; },"
     );
-    expect(FOCUS_NOTE_COMMAND_NAME).toBe("Add a note to the last session");
+    expect(FOCUS_NOTE_COMMAND_NAME).toBe("Add a focus note");
     // Beside "Open today's log".
     expect(onload.indexOf('id: "open-todays-log"')).toBeLessThan(at);
   });

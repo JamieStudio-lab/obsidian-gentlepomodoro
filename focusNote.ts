@@ -54,7 +54,7 @@ export const FOCUS_NOTE_ACTION_DESC =
 export const FOCUS_NOTE_OFF_NOTICE = "Turn on “Offer a focus note” first.";
 
 /** The command's name, and the status bar menu entry's title. */
-export const FOCUS_NOTE_COMMAND_NAME = "Add a note to the last session";
+export const FOCUS_NOTE_COMMAND_NAME = "Add a focus note";
 
 /** The box's placeholder: a question for the face pressed, or for none. */
 export const FOCUS_NOTE_PROMPTS: Record<NoteFace | "none", string> = {

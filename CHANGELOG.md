@@ -12,7 +12,7 @@ This reverses 0.7.1, which said nothing changes while a focus is running.
 ### Added
 
 - **Open the note box during a focus.** While a focus runs or is paused, the
-  pencil in the timer panel, the command **Add a note to the last session**
+  pencil in the timer panel, the command **Add a focus note**
   and the status bar menu entry open the note box for _that focus_. The box
   never opens by itself: no card, no Notice, nothing at the moment time is up.
   It is the same card as before, faces included. Needs **Offer a focus note**
@@ -42,6 +42,9 @@ This reverses 0.7.1, which said nothing changes while a focus is running.
   and the menu now reach the running focus.
 - The card's status line is cut with an ellipsis in a narrow card, so the ✕
   stays in reach.
+- **The command is now called Add a focus note.** It was **Add a note to the
+  last session**, which is no longer true during a focus. The status bar menu
+  entry has the same new name. Hotkeys set on the command keep working.
 
 ### Fixed
 
