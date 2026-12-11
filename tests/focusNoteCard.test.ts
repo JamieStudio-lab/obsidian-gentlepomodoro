@@ -1315,7 +1315,7 @@ describe("FocusNoteModal", () => {
     expect((store as unknown as { listeners: Set<unknown> }).listeners.size).toBe(0);
   });
 
-  it("closes itself when its subject goes: a first focus that writes no line (review round 1)", () => {
+  it("closes itself when its subject goes: a first focus that writes no line (review round 1)", async () => {
     const store = new FocusNoteStore(host().h);
     store.focusStarted(openFocus());
     const closed = vi.fn();
@@ -1323,11 +1323,49 @@ describe("FocusNoteModal", () => {
     modal.open();
     expect(closed).not.toHaveBeenCalled();
     store.focusClosed(openFocus().sessionId);
+    // Review round 2: once the current call stack is done, so a subject that
+    // comes back in the same call (a Reset) keeps the dialog.
+    await Promise.resolve();
     expect(closed).toHaveBeenCalledTimes(1);
     expect((store as unknown as { listeners: Set<unknown> }).listeners.size).toBe(0);
     // A later change reaches no card and closes nothing twice.
     store.focusStarted(openFocus());
+    await Promise.resolve();
     expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays open through a Reset with no earlier session: the next focus is its subject in the same call (review round 2)", async () => {
+    const store = new FocusNoteStore(host().h);
+    store.focusStarted(openFocus());
+    const closed = vi.fn();
+    const modal = new FocusNoteModal({} as never, store, undefined, closed);
+    modal.open();
+    store.setDraft("meh", "typing");
+    // TimerEngine.reset(): discardSession, then startSession, in one call.
+    store.focusClosed(openFocus().sessionId);
+    store.focusStarted({ ...openFocus(), sessionId: "s00000000a" });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(closed).not.toHaveBeenCalled();
+    expect(store.subject).toBe("focus");
+    expect(store.draft).toEqual({ face: "meh", text: "typing" });
+    expect((store as unknown as { listeners: Set<unknown> }).listeners.size).toBe(1);
+    modal.close();
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not close after it was closed by hand while a close was due (review round 2)", async () => {
+    const store = new FocusNoteStore(host().h);
+    store.focusStarted(openFocus());
+    const closed = vi.fn();
+    const modal = new FocusNoteModal({} as never, store, undefined, closed);
+    const close = vi.spyOn(modal, "close");
+    modal.open();
+    store.focusClosed(openFocus().sessionId);
+    modal.close();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });
 

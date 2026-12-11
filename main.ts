@@ -1270,6 +1270,9 @@ export default class GentlePomoPlugin extends Plugin {
    *  everything that shows it repainted — the timer is silent while idle. */
   logFolderChanged(): void {
     this.logManager.invalidateTodayTotal();
+    // The running focus's box says what its end will do, which reads the
+    // folder again then (review round 2).
+    this.focusNotes.setRunningLogs(this.logManager.keepsLog());
     this.refreshGoalDisplays();
   }
 

@@ -6,6 +6,7 @@ import {
   DROPPED_NOTE_NOTICE,
   EARLIER_CLEAR_FAILED_NOTICE,
   EARLIER_NOTE_FAILED_NOTICE,
+  EARLIER_NOTE_KEPT_NOTICE,
   FOCUS_NOTE_COMMAND_NAME,
   FOCUS_NOTE_EDIT_LABEL,
   FOCUS_NOTE_RUNNING_TITLE,
@@ -639,13 +640,18 @@ describe("FocusNoteStore", () => {
     expect(store.target?.sessionId).toBe(OTHER);
     expect(store.saved).toBeNull();
     expect(store.draft).toEqual(EMPTY);
-    // Nor its refusals: "your note is kept" would be false, since the card
-    // has moved on. The note is lost, so it says that instead.
+    // Nor its refusals: the card has moved on, so the words are owed to their
+    // own session (0.7.5, check after review round 2; 0.7.4 lost them) and
+    // the Notice says the session before's note is kept.
     const second = store.save(target({ sessionId: OTHER }), { face: "meh", text: "" });
     store.ended(target());
     await c.settle("waiting");
     await second;
-    expect(c.notices).toEqual([EARLIER_NOTE_FAILED_NOTICE]);
+    expect(c.notices).toEqual([EARLIER_NOTE_KEPT_NOTICE]);
+    expect(store.target?.sessionId).not.toBe(OTHER);
+    expect(stored(c.storage).owed).toEqual([
+      expect.objectContaining({ note: { face: "meh", text: "" }, waiting: true }),
+    ]);
   });
 
   it("does not call a note being written unsaved or dropped (review round 1)", async () => {
@@ -906,11 +912,10 @@ describe("FocusNoteStore", () => {
       expect(c.notices, result).toEqual([NOTE_WRITE_MESSAGES[result]]);
       expect(store.draft).toEqual({ face: "frown", text: "kept" });
       expect(store.saved).toBeNull();
-      // Review round 1: a Save that may still land is owed; one whose line
-      // is queued says so.
-      expect(store.view(moment)?.status).toBe(
-        result === "waiting" ? NOTE_WAITING_STATUS : "Not saved"
-      );
+      // Review round 2: with no focus running nothing is owed (0.7.4): the
+      // words stay a dirty draft, "Not saved", the queued line's included.
+      expect(store.view(moment)?.status).toBe("Not saved");
+      expect(stored(c.storage).owed, result).toEqual([]);
     }
   });
 
@@ -2890,7 +2895,9 @@ describe("FocusNoteStore — the automatic writes (0.7.5)", () => {
       }
     });
 
-    it("still says a failed Save outside a focus, as 0.7.4 does, and owes its words", async () => {
+    it("still says a failed Save outside a focus, as 0.7.4 does, owes nothing, and the next start writes the dirty draft", async () => {
+      // Review round 2 (direction A): with no focus running a failed Save is
+      // 0.7.4 again. Round 1 owed its words here.
       const c = host();
       const store = new FocusNoteStore(c.h);
       store.focusStarted(focusA);
@@ -2899,12 +2906,12 @@ describe("FocusNoteStore — the automatic writes (0.7.5)", () => {
       void store.save(endA, words("meh", "stuck"));
       await c.settle("failed");
       expect(c.notices).toEqual([NOTE_WRITE_MESSAGES.failed]);
-      expect(stored(c.storage).owed).toEqual([
-        expect.objectContaining({ target: endA, note: words("meh", "stuck") }),
-      ]);
-      // The next start owes nothing more for them and says nothing.
+      expect(stored(c.storage).owed).toEqual([]);
+      expect(store.view(moment)?.status).toBe("Not saved");
+      // The next start writes the unsaved words, step (a), and says nothing.
       store.focusStarted(focusB);
       expect(c.writes).toHaveLength(2);
+      expect(c.writes[1]).toEqual({ target: endA, note: words("meh", "stuck") });
       expect(c.notices).toHaveLength(1);
     });
 
@@ -2922,6 +2929,270 @@ describe("FocusNoteStore — the automatic writes (0.7.5)", () => {
       store.ended(endB);
       expect(c.notices).toEqual([]);
       expect(c.writes).toEqual([{ target: endB, note: words("meh", "words for A") }]);
+    });
+  });
+
+  describe("review round 2", () => {
+    const C = "s0000000c3";
+    const focusC = open({ sessionId: C, startMs: at(12, 0) });
+
+    it("owes no failed Save outside a focus: the box put back to the saved note is never overwritten later", async () => {
+      const c = host();
+      const store = new FocusNoteStore(c.h);
+      store.ended(endA);
+      store.setDraft("smile", "first");
+      void store.save(endA, words("smile", "first"));
+      await c.settle("saved");
+      store.setDraft("frown", "second");
+      void store.save(endA, words("frown", "second"));
+      await c.settle("failed");
+      expect(c.notices).toEqual([NOTE_WRITE_MESSAGES.failed]);
+      expect(stored(c.storage).owed).toEqual([]);
+      store.setDraft("smile", "first");
+      expect(store.view(moment)?.written).toBe(true);
+      store.focusStarted(focusB);
+      expect(c.writes.map((w) => w.note)).toEqual([
+        words("smile", "first"),
+        words("frown", "second"),
+      ]);
+    });
+
+    it("owes no failed Save outside a focus: a box emptied afterwards writes nothing at the next start", async () => {
+      const c = host();
+      const store = new FocusNoteStore(c.h);
+      store.ended(endA);
+      store.setDraft("frown", "second");
+      void store.save(endA, words("frown", "second"));
+      await c.settle("failed");
+      store.setDraft(null, "");
+      expect(store.view(moment)?.clearActive).toBe(false);
+      store.focusStarted(focusB);
+      expect(c.writes).toHaveLength(1);
+      expect(stored(c.storage).owed).toEqual([]);
+    });
+
+    it("never owes a Save that a Fix of its line overtook while it ran", async () => {
+      const c = host();
+      const store = new FocusNoteStore(c.h);
+      store.ended(endA);
+      store.setDraft("smile", "x");
+      void store.save(endA, words("smile", "x"));
+      store.focusStarted(focusB);
+      store.lineEdited(A, words("meh", "Z from Fix"));
+      await c.settle("failed");
+      expect(stored(c.storage).owed).toEqual([]);
+      store.ended(endB);
+      await flush();
+      expect(c.writes).toEqual([{ target: endA, note: words("smile", "x") }]);
+    });
+
+    it("still owes a Save that failed during a focus when the Fix came before the Save began", async () => {
+      const c = host();
+      const store = new FocusNoteStore(c.h);
+      store.ended(endA);
+      store.lineEdited(A, words("meh", "Z from Fix"));
+      store.setDraft("smile", "x");
+      void store.save(endA, words("smile", "x"));
+      store.focusStarted(focusB);
+      await c.settle("failed");
+      expect(stored(c.storage).owed).toEqual([
+        expect.objectContaining({ target: endA, note: words("smile", "x") }),
+      ]);
+    });
+
+    it("drops, never writes, an owed end note whose box the user emptied", async () => {
+      const c = host();
+      const store = new FocusNoteStore(c.h);
+      store.focusStarted(focusA);
+      store.setDraft("meh", "end words");
+      store.ended(endA);
+      expect(c.writes).toHaveLength(1);
+      await c.settle("failed");
+      expect(stored(c.storage).owed).toHaveLength(1);
+      // The card now shows an empty box with Clear inactive: no note.
+      store.setDraft(null, "");
+      expect(store.view(moment)?.clearActive).toBe(false);
+      store.focusStarted(focusB);
+      await flush();
+      expect(c.writes).toHaveLength(1);
+      expect(stored(c.storage).owed).toEqual([]);
+    });
+
+    it("drops, never writes, an owed note whose card shows Saved for other words", async () => {
+      // Round 2 reached this card through `adopt`; since the check after
+      // round 2, `adopt` shows the owed words instead (see the test below),
+      // so the card is put back to the saved note by hand here.
+      const c = host();
+      const store = new FocusNoteStore(c.h);
+      store.ended(endA);
+      store.setDraft("smile", "on the line");
+      void store.save(endA, words("smile", "on the line"));
+      await c.settle("saved");
+      store.setDraft("meh", "second");
+      // (a) owes the unsaved words and writes them: it fails.
+      store.focusStarted(focusB);
+      expect(c.writes).toHaveLength(2);
+      await c.settle("failed");
+      expect(stored(c.storage).owed).toHaveLength(1);
+      // B is discarded: A's card is back, and the user puts it back.
+      store.focusClosed(B);
+      expect(store.view(moment)?.status).toBe("Not saved");
+      store.setDraft("smile", "on the line");
+      expect(store.view(moment)?.written).toBe(true);
+      store.linesWritten([A]);
+      await flush();
+      expect(c.writes).toHaveLength(2);
+      expect(stored(c.storage).owed).toEqual([]);
+    });
+
+    it("says nothing for a failed Save of the session before while a later focus runs", async () => {
+      const c = host();
+      const store = new FocusNoteStore(c.h);
+      store.ended(endA);
+      store.setDraft("smile", "x");
+      void store.save(endA, words("smile", "x"));
+      store.focusStarted(focusB);
+      store.ended(endB);
+      store.focusStarted(focusC);
+      await c.settle("failed");
+      expect(c.notices).toEqual([]);
+    });
+
+    it("leaves another session's kept note unfree at an end that logs no line", () => {
+      const c = host();
+      const store = new FocusNoteStore(c.h);
+      store.focusStarted(focusA);
+      store.setDraft("meh", "A box");
+      store.ended({ ...endB, logged: "none" });
+      expect(rawParked(c.storage)).toEqual([
+        expect.objectContaining({ sessionId: A, free: false }),
+      ]);
+      store.focusStarted(focusC);
+      expect(store.draft).toEqual(EMPTY);
+    });
+
+    it("follows the log folder setting during a focus", () => {
+      const c = host();
+      const store = new FocusNoteStore(c.h);
+      const changes = vi.fn();
+      store.focusStarted(focusA);
+      store.saveKept(words("meh", "kept"));
+      expect(store.view(moment)?.status).toBe(FOCUS_SAVED_STATUS);
+      store.onChange(changes);
+      store.setRunningLogs(false);
+      expect(changes).toHaveBeenCalledTimes(1);
+      expect(store.running?.logs).toBe(false);
+      expect(store.view(moment)).toMatchObject({ mode: "hint", status: "" });
+      store.setRunningLogs(false);
+      expect(changes).toHaveBeenCalledTimes(1);
+      store.setRunningLogs(true);
+      expect(store.view(moment)).toMatchObject({ mode: "form", status: FOCUS_SAVED_STATUS });
+      // Outside a focus there is nothing to follow.
+      store.ended(endA);
+      changes.mockClear();
+      store.setRunningLogs(false);
+      expect(changes).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("check after review round 2", () => {
+    const C = "s0000000c3";
+    const focusC = open({ sessionId: C, startMs: at(12, 0) });
+
+    it("shows an adopted session the words it still owes, so the next retry writes them", async () => {
+      const c = host();
+      const store = new FocusNoteStore(c.h);
+      store.focusStarted(focusA);
+      store.setDraft("meh", "end words");
+      store.ended(endA);
+      await c.settle("failed");
+      store.focusStarted(focusB);
+      expect(c.writes).toHaveLength(2);
+      await c.settle("failed");
+      store.ended(endB);
+      expect(c.writes).toHaveLength(3);
+      await c.settle("failed");
+      // The command chose A again; its line has no note.
+      store.adopt(endA, null);
+      expect(store.draft).toEqual(words("meh", "end words"));
+      expect(store.view(moment)?.status).toBe("Not saved");
+      store.focusStarted(focusC);
+      expect(c.writes).toHaveLength(4);
+      expect(c.writes[3]).toEqual({ target: endA, note: words("meh", "end words") });
+      expect(stored(c.storage).owed).toHaveLength(1);
+      expect(c.notices).toEqual([]);
+    });
+
+    it("shows an adopted session's waiting words as waiting", async () => {
+      const c = host();
+      const store = new FocusNoteStore(c.h);
+      store.focusStarted(focusA);
+      store.setDraft("meh", "end words");
+      store.ended(endA);
+      await c.settle("waiting");
+      store.focusStarted(focusB);
+      store.ended(endB);
+      store.adopt(endA, words("smile", "on the line"));
+      expect(store.view(moment)?.status).toBe(NOTE_WAITING_STATUS);
+      store.linesWritten([A]);
+      expect(c.writes[c.writes.length - 1]).toEqual({
+        target: endA,
+        note: words("meh", "end words"),
+      });
+    });
+
+    it("owes a Save whose card moved on to another session before it failed, with no focus running", async () => {
+      for (const result of ["failed", "no-file", "waiting"] as const) {
+        const c = host();
+        const store = new FocusNoteStore(c.h);
+        store.ended(endA);
+        store.setDraft("smile", "words");
+        void store.save(endA, words("smile", "words"));
+        store.focusStarted(focusB);
+        store.ended(endB);
+        expect(store.running, result).toBeNull();
+        await c.settle(result);
+        expect(stored(c.storage).owed, result).toEqual([
+          {
+            target: endA,
+            note: words("smile", "words"),
+            waiting: result === "waiting",
+            tried: at(10, 30),
+          },
+        ]);
+        // Kept, and said so: not "couldn't save" alone, which reads as lost.
+        expect(c.notices, result).toEqual([EARLIER_NOTE_KEPT_NOTICE]);
+        store.linesWritten([A]);
+        expect(c.writes[c.writes.length - 1], result).toEqual({
+          target: endA,
+          note: words("smile", "words"),
+        });
+      }
+    });
+
+    it("still owes nothing for a failed Save of the card's own session with no focus running", async () => {
+      const c = host();
+      const store = new FocusNoteStore(c.h);
+      store.ended(endA);
+      store.setDraft("smile", "words");
+      void store.save(endA, words("smile", "words"));
+      await c.settle("waiting");
+      expect(stored(c.storage).owed).toEqual([]);
+      expect(c.notices).toEqual([NOTE_WRITE_MESSAGES.waiting]);
+      expect(store.view(moment)?.status).toBe("Not saved");
+    });
+
+    it("owes nothing for a Save of the session before that a Fix overtook", async () => {
+      const c = host();
+      const store = new FocusNoteStore(c.h);
+      store.ended(endA);
+      store.setDraft("smile", "words");
+      void store.save(endA, words("smile", "words"));
+      store.ended(endB);
+      store.lineEdited(A, words("meh", "from Fix"));
+      await c.settle("failed");
+      expect(stored(c.storage).owed).toEqual([]);
+      expect(c.notices).toEqual([EARLIER_NOTE_FAILED_NOTICE]);
     });
   });
 });
@@ -3173,6 +3444,11 @@ describe("main.ts wires the focus note", () => {
     const quiet = onunload.indexOf("if (this.focusNotes) this.focusNotes.dispose();");
     expect(quiet).toBeGreaterThan(onunload.indexOf("setFocusNoteHooks(null)"));
     expect(quiet).toBeLessThan(onunload.indexOf("this.logManager.dispose();"));
+  });
+
+  it("tells the running focus the log folder setting each time it changes (review round 2)", () => {
+    const changed = callbackBody(main, "logFolderChanged(): void {");
+    expect(changed).toContain("this.focusNotes.setRunningLogs(this.logManager.keepsLog());");
   });
 
   it("looks for parked notes' lines after the retry and the owed notes, before the dialog (0.7.5)", () => {

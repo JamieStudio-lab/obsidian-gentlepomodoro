@@ -95,7 +95,8 @@ export interface FocusNoteTarget {
 export interface OpenFocus {
   sessionId: string;
   startMs: number;
-  /** A log folder was set when it opened: its line can take a note. */
+  /** A log folder is set, so its line can take a note: as at its start,
+   *  then as the setting changes (setRunningLogs, review round 2). */
   logs: boolean;
 }
 
@@ -150,6 +151,10 @@ export const NOTE_CLEAR_MESSAGES: Record<
 
 /** A write for the session before that failed after the card moved on. */
 export const EARLIER_NOTE_FAILED_NOTICE = "Couldn't save the focus note for the session before.";
+
+/** The same, when its words are now owed (0.7.5): kept, and tried again. */
+export const EARLIER_NOTE_KEPT_NOTICE =
+  "Couldn't save the focus note for the session before yet — it is kept and will be tried again.";
 
 /** A clear for the session before that failed after the card moved on. */
 export const EARLIER_CLEAR_FAILED_NOTICE =
@@ -715,6 +720,13 @@ interface PendingWrite {
   typed: FocusNote | null;
   /** An automatic write (0.7.5): it says nothing, whatever its result. */
   auto: boolean;
+  /**
+   * A Fix or Review sessions edit of this session's line came while this
+   * write was pending (review round 2): the edit is the user's later act, so
+   * a failure of this write owes nothing. Per write, not per session: a write
+   * queued after the edit is not overtaken by it.
+   */
+  edited: boolean;
 }
 
 /** What `write` takes beside the note (0.7.5). */
@@ -1160,13 +1172,41 @@ export class FocusNoteStore {
   }
 
   /** Owed notes `which` picks, with no write running for their session:
-   *  written again, automatically. */
+   *  written again, automatically — unless the session's card contradicts
+   *  them, when they are dropped instead (`contradicted`). */
   private retryOwed(which: (o: OwedNote) => boolean): void {
     if (this.disposed) return;
+    this.dropContradicted();
     for (const o of [...this.state.owed]) {
       if (!which(o) || this.pendingFor(o.target.sessionId) !== null) continue;
       void this.write(o.target, o.note, { auto: true, typed: this.typedFor(o) });
     }
+  }
+
+  /**
+   * Whether the target's card says something the owed note `o` would make
+   * untrue once written (review round 2): its session's card shows "Saved"
+   * for other words, or an empty box with nothing saved — no note, Clear
+   * inactive. A card with words it calls "Not saved" claims nothing about the
+   * line, so it contradicts no owed note. Only the target has a card.
+   */
+  private contradicted(o: OwedNote): boolean {
+    const { target, draft, saved } = this.state;
+    if (target?.sessionId !== o.target.sessionId) return false;
+    const note = noteFromInput(draft.face, draft.text);
+    if (cleanedIsDirty(draft, note, saved)) return false;
+    return !sameNote(note, o.note);
+  }
+
+  /** Owed notes the card contradicts are the user's latest word on their
+   *  session undone, so they go before any retry writes them. */
+  private dropContradicted(): void {
+    const keep = this.state.owed.filter(
+      (o) => this.pendingFor(o.target.sessionId) !== null || !this.contradicted(o)
+    );
+    if (keep.length === this.state.owed.length) return;
+    this.state = { ...this.state, owed: keep };
+    this.changed(false);
   }
 
   /**
@@ -1214,6 +1254,19 @@ export class FocusNoteStore {
     }
     if (this.state.target === null || this.state.cardOpen) return;
     this.state = { ...this.state, cardOpen: true };
+    this.changed(false);
+  }
+
+  /**
+   * The log folder setting changed (review round 2): whether the running
+   * focus will write a line follows it, so its box's mode and status agree
+   * with what its end will do (the end reads the setting again). A no-op
+   * outside a focus, or when nothing changed.
+   */
+  setRunningLogs(logs: boolean): void {
+    const running = this.runningFocus;
+    if (running === null || running.logs === logs) return;
+    this.runningFocus = { ...running, logs };
     this.changed(false);
   }
 
@@ -1326,16 +1379,20 @@ export class FocusNoteStore {
   /**
    * The command chose a session from the log (chooseLastSession): it becomes
    * the target, with the note its line has. The card's open state stays.
+   * Words the session still owes (0.7.5) are its draft: the card shows them
+   * waiting or not saved, never the line's note as if they were not there —
+   * which would make the retry guard (`contradicted`) drop them unseen.
    */
   adopt(target: FocusNoteTarget, saved: FocusNote | null): void {
     if (this.state.target?.sessionId === target.sessionId) return;
     if (this.isDirty()) this.notice(DROPPED_NOTE_NOTICE);
     const note = saved && (saved.face !== null || saved.text !== "") ? saved : null;
+    const shown = this.owedFor(target.sessionId)?.note ?? note;
     this.state = {
       ...this.state,
       target: { ...target },
       cardOpen: this.state.cardOpen,
-      draft: note ? { face: note.face, text: note.text } : EMPTY_NOTE,
+      draft: shown ? { face: shown.face, text: shown.text } : EMPTY_NOTE,
       saved: note ? { face: note.face, text: note.text, at: null } : null,
     };
     this.changed(true);
@@ -1371,6 +1428,9 @@ export class FocusNoteStore {
    * as they are.
    */
   lineEdited(sessionId: string, note: FocusNote | null): void {
+    // A write of the session already pending began before this edit: it is
+    // marked, so its failure owes nothing (review round 2).
+    for (const w of this.writes) if (w.sessionId === sessionId) w.edited = true;
     // The session's line exists and the user (or another device) has decided
     // its note: a parked or owed note of it, target or not, must never be
     // written over that later (0.7.5).
@@ -1417,6 +1477,7 @@ export class FocusNoteStore {
       note,
       typed: options.typed !== undefined ? options.typed : this.state.draft,
       auto: options.auto === true,
+      edited: false,
     };
     // With nothing ahead it starts now, in this call; else after the last.
     const ahead = this.writes.length > 0;
@@ -1444,12 +1505,26 @@ export class FocusNoteStore {
     }
     if (result === "saved" || result === "unchanged") this.wrote.add(target.sessionId);
     this.settleOwed(target.sessionId, note, result);
-    // A user Save that did not land and may still (review round 1): its words
-    // are owed, as the user's latest act on the session (§3.2 rule 6), and
-    // tried again at the next retry moment. A focus that started while it ran
-    // owed nothing for them (they were the write in flight), so without this
-    // its end would call them dropped. Not for "missing": the line is gone.
-    if (!auto && note !== null && this.owedFor(target.sessionId) === null) {
+    // A user Save that did not land and may still, settling where its card
+    // cannot be seen (review round 1, narrowed in round 2 and again after
+    // it): its words are owed, as the user's latest act on the session (§3.2
+    // rule 6), and tried again at the next retry moment. The card is out of
+    // sight while a focus runs (its box is the focus's) or once the store
+    // has moved to another session; the words were the write in flight, so
+    // nothing owed them, and without this they would be lost. With no focus
+    // running and the session still the target it is 0.7.4: the Notice says
+    // so, nothing is owed, and the words stay a dirty draft in the card, where
+    // the user sees and changes them (a focus start writes them, step (a)).
+    // Not for "missing": the line is gone. Not when a Fix of the line came
+    // while it ran (`edited`): the Fix is the later act.
+    const unseen = this.runningFocus !== null || this.state.target?.sessionId !== target.sessionId;
+    if (
+      !auto &&
+      !entry.edited &&
+      unseen &&
+      note !== null &&
+      this.owedFor(target.sessionId) === null
+    ) {
       const words = lineNote(note);
       if (words !== null && (result === "failed" || result === "no-file" || result === "waiting")) {
         this.state = {
@@ -1472,7 +1547,18 @@ export class FocusNoteStore {
     // says nothing: its note is owed, and tried again.
     if (this.state.target?.sessionId !== target.sessionId) {
       if (!quiet && result !== "saved" && result !== "unchanged") {
-        this.notice(note === null ? EARLIER_CLEAR_FAILED_NOTICE : EARLIER_NOTE_FAILED_NOTICE);
+        // Words now owed are kept and tried again: saying only "couldn't
+        // save" would read as lost (check after review round 2).
+        const owed = this.owedFor(target.sessionId);
+        const kept =
+          note !== null && owed !== null && sameNote(owed.note, lineNote(note) ?? EMPTY_NOTE);
+        this.notice(
+          note === null
+            ? EARLIER_CLEAR_FAILED_NOTICE
+            : kept
+              ? EARLIER_NOTE_KEPT_NOTICE
+              : EARLIER_NOTE_FAILED_NOTICE
+        );
       }
       this.changed(false);
     } else if (result === "saved" || result === "unchanged") {
@@ -1530,9 +1616,10 @@ export class FocusNoteStore {
    * since the write that landed found the line in its file.
    */
   private followOn(sessionId: string): void {
+    if (this.disposed || this.pendingFor(sessionId) !== null) return;
+    this.dropContradicted();
     const owed = this.owedFor(sessionId);
-    if (this.disposed || owed === null) return;
-    if (this.pendingFor(sessionId) !== null) return;
+    if (owed === null) return;
     void this.write(owed.target, owed.note, { auto: true, typed: this.typedFor(owed) });
   }
 

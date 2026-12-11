@@ -84,7 +84,9 @@ export interface FocusNoteCardOptions {
   /**
    * The dialog: the store has no subject any more (a first-ever focus that
    * wrote no line), so the card hides and the dialog would stand empty — it
-   * closes instead (review round 1). Never called for the panel.
+   * closes instead (review round 1). Called once the current call stack is
+   * done and only if the subject is still gone (review round 2: a Reset
+   * closes one focus and starts the next in one call). Never for the panel.
    */
   onEmpty?: () => void;
 }
@@ -131,6 +133,8 @@ export class FocusNoteCard extends Component {
   private readonly slotPart: SlotPart | null = null;
   /** The panel's Mod+Enter scope (shieldSaveShortcut); null in the dialog. */
   private shield: Scope | null = null;
+  /** Loaded and not yet unloaded: a deferred onEmpty checks it (review round 2). */
+  private live = false;
   private readonly listener = (change: { reseed: boolean }) => {
     this.seed(change.reseed);
     this.sync();
@@ -250,6 +254,10 @@ export class FocusNoteCard extends Component {
     if (this.options.surface === "panel") this.shieldSaveShortcut();
     this.store.onChange(this.listener);
     this.register(() => this.store.offChange(this.listener));
+    this.live = true;
+    this.register(() => {
+      this.live = false;
+    });
     this.seed(true);
     this.sync();
   }
@@ -348,7 +356,17 @@ export class FocusNoteCard extends Component {
     else this.slotPart.hide();
     if (!shown) this.dropShield();
     if (!shown && this.options.surface === "modal") {
-      this.options.onEmpty?.();
+      // Once the current call stack is done, and only if the subject is still
+      // gone (review round 2): a Reset closes its focus and starts the next in
+      // one call, and with no earlier session the subject is null in between.
+      // A microtask, never a timer: it runs before anything else can, and
+      // does nothing once the card is unloaded.
+      const onEmpty = this.options.onEmpty;
+      if (onEmpty) {
+        void Promise.resolve().then(() => {
+          if (this.live && !this.wanted()) onEmpty();
+        });
+      }
       return;
     }
     const view = shown ? s.view(this.options.moment) : null;

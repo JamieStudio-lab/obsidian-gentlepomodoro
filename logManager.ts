@@ -554,8 +554,9 @@ export class LogManager {
     this.openSaved = true;
   }
 
-  /** Whether a session's lines are written at all: no log folder, no log. */
-  private keepsLog(): boolean {
+  /** Whether a session's lines are written at all: no log folder, no log.
+   *  main.ts reads it too, for the running focus's box (review round 2). */
+  keepsLog(): boolean {
     return Boolean(this.plugin.settings.logFolderPath);
   }
 
