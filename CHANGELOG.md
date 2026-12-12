@@ -4,7 +4,7 @@ All notable changes to **Gentle Pomodoro** are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.7.5] — 2026-12-09
+## [0.7.5] — 2026-12-12
 
 **Write the focus note while you focus.**
 This reverses 0.7.1, which said nothing changes while a focus is running.
