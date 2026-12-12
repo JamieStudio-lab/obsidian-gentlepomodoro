@@ -18,6 +18,7 @@ import {
 import { SESSION_END_NOTIFICATION_LABEL } from "./sessionEndNotice";
 import {
   FACE_LABELS,
+  FOCUS_NOTE_EDIT_LABEL,
   FOCUS_NOTE_LABEL,
   LAST_NOTE_EDIT_LABEL,
   LAST_NOTE_EMPTY_LABEL,
@@ -314,6 +315,13 @@ export class GentlePomoView extends ItemView {
    */
   private lastNoteMoveHold = false;
   private lastNotePaintKey: string | null = null;
+  /**
+   * The pencil's name follows whether a focus runs (0.7.5): "Note for this
+   * focus" then, else "Note for the last session". Its own key, kept apart
+   * from lastNotePaintKey: a move of that key on a showing row dips its words
+   * (slotMotion), and a focus starting or ending changes no word of the row.
+   */
+  private lastNoteEditRunning: boolean | null = null;
   /** Monotonic, as taskLoadGeneration: a read overtaken by a newer one paints nothing. */
   private lastNoteGeneration = 0;
   private lastNote: LastTaskNote | null = null;
@@ -733,6 +741,7 @@ export class GentlePomoView extends ItemView {
     this.lastNoteIdentityKey = null;
     this.lastNoteMoveHold = false;
     this.lastNotePaintKey = null;
+    this.lastNoteEditRunning = null;
     this.lastNote = null;
     this.lastNoteShownDay = null;
     this.lastNoteFocusEdit = false;
@@ -1286,7 +1295,19 @@ export class GentlePomoView extends ItemView {
     const el = this.lastNoteEl;
     if (!el || !this.lastNoteWhenEl || !this.lastNoteFaceEl || !this.lastNoteTextEl) return;
     const store = this.plugin.focusNotes;
-    const cardShowing = store.target !== null && store.cardOpen;
+    // The pencil's name, behind its own key and before the paint key's
+    // return: no show, no dip, only the attribute (0.7.5).
+    const running = store.running !== null;
+    if (running !== this.lastNoteEditRunning && this.lastNoteEditBtn) {
+      this.lastNoteEditRunning = running;
+      this.lastNoteEditBtn.setAttr(
+        "aria-label",
+        running ? FOCUS_NOTE_EDIT_LABEL : LAST_NOTE_EDIT_LABEL
+      );
+    }
+    // The card shows in this panel: the session's card after a counted end,
+    // or the running focus's box the pencil opened (0.7.5).
+    const cardShowing = store.cardShown;
     const shown = this.plugin.settings.focusNoteEnabled && !cardShowing;
     const found = !shown || this.lastNoteReadKey === null ? null : this.lastNote;
     const key = JSON.stringify(
@@ -1358,7 +1379,8 @@ export class GentlePomoView extends ItemView {
   /**
    * The row's pencil: the card for the last session comes back in this panel
    * (main.ts chooses the session as the command does), and the caret goes into
-   * its box once it has unfolded in the row's place.
+   * its box once it has unfolded in the row's place. During a focus (0.7.5)
+   * it opens that focus's box instead, with no session to choose.
    */
   private editLastNote(): void {
     void this.plugin.reopenFocusNoteCard().then(

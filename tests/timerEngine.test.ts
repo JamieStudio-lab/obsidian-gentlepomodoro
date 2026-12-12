@@ -5147,6 +5147,175 @@ describe("TimerEngine + LogManager — the session lifecycle", () => {
     });
   });
 
+  // What the focus note hears on each way a focus ends (0.7.5, the spec's
+  // §2.4 table, the rows the engine drives): exactly one of `ended` /
+  // `focusClosed` per `focusStarted`, and nothing for a pause, a resume, a
+  // break, a long-session question cancelled or an unload.
+  describe("what the focus note hears (0.7.5)", () => {
+    /** The hooks, in order, each focus named A, B, … by its Session ID. */
+    function listen(t: ReturnType<typeof lifecycle>) {
+      const heard: string[] = [];
+      const ids: string[] = [];
+      const name = (id: string) => {
+        if (!ids.includes(id)) ids.push(id);
+        return String.fromCharCode(65 + ids.indexOf(id));
+      };
+      t.lm.setFocusNoteHooks({
+        focusStarted: (open) => heard.push(`started ${name(open.sessionId)}`),
+        ended: (target) => heard.push(`ended ${name(target.sessionId)}`),
+        focusClosed: (sessionId) => heard.push(`closed ${name(sessionId)}`),
+        recovered: (target) => heard.push(`recovered ${name(target.sessionId)}`),
+        linesWritten: (sessionIds) => heard.push(`written ${sessionIds.map(name).join(",")}`),
+      });
+      return heard;
+    }
+
+    it("time-up with the break's auto-start on: ended at the crossing; the break opens none", async () => {
+      const t = lifecycle();
+      t.stub.settings.autoStartBreak = true;
+      const heard = listen(t);
+      t.timer.start();
+      minutes(25);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.timer.getState()).toMatchObject({ mode: "break", isRunning: true });
+      expect(heard).toEqual(["started A", "ended A"]);
+    });
+
+    it("time-up with auto-start off: nothing — it runs on into overtime", async () => {
+      const t = lifecycle();
+      const heard = listen(t);
+      t.timer.start();
+      minutes(26);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.timer.getState()).toMatchObject({ mode: "focus", isRunning: true });
+      expect(heard).toEqual(["started A"]);
+    });
+
+    it.each([
+      ["Stop", (timer: TimerEngine) => timer.finish()],
+      ["Skip", (timer: TimerEngine) => timer.skip()],
+    ])("%s, counted: ended; under a minute: closed", async (_label, end) => {
+      const t = lifecycle();
+      const heard = listen(t);
+      t.timer.start();
+      minutes(10);
+      await end(t.timer);
+      // The break between, then a focus under a minute.
+      await t.timer.skip();
+      t.timer.start();
+      vi.advanceTimersByTime(59_000);
+      await end(t.timer);
+      expect(t.lines().filter((l) => parseLogLine(l)?.kind === "focus")).toHaveLength(1);
+      expect(heard).toEqual(["started A", "ended A", "started B", "closed B"]);
+    });
+
+    it("Stop's long-session question: End at planned end ends it; Cancel ends nothing", async () => {
+      const planned = lifecycle();
+      asking(planned, "planned");
+      const heardPlanned = listen(planned);
+      planned.timer.start();
+      at(19, 0);
+      await planned.timer.finish();
+      expect(heardPlanned).toEqual(["started A", "ended A"]);
+
+      const cancelled = lifecycle();
+      asking(cancelled, "cancel");
+      const heardCancelled = listen(cancelled);
+      at(9, 0);
+      cancelled.timer.start();
+      at(19, 0);
+      await cancelled.timer.finish();
+      expect(cancelled.timer.getState()).toMatchObject({ mode: "focus" });
+      expect(heardCancelled).toEqual(["started A"]);
+    });
+
+    it("Reset running: closed, and the fresh focus opens; Reset paused: closed, nothing opens", () => {
+      const t = lifecycle();
+      const heard = listen(t);
+      t.timer.start();
+      minutes(10);
+      t.timer.reset();
+      expect(heard).toEqual(["started A", "closed A", "started B"]);
+      minutes(5);
+      t.timer.pause();
+      t.timer.reset();
+      expect(heard).toEqual(["started A", "closed A", "started B", "closed B"]);
+      expect(t.lm.openSessionDay()).toBeNull();
+    });
+
+    it("a fresh Start that throws away a stray (Start and Pause in one tick): closed, then the new one opens", () => {
+      const t = lifecycle();
+      const heard = listen(t);
+      t.timer.start();
+      t.timer.pause();
+      t.timer.start();
+      expect(heard).toEqual(["started A", "closed A", "started B"]);
+    });
+
+    it("a focus slept through before its first tick is thrown away: closed (F15)", async () => {
+      const t = lifecycle();
+      t.stub.settings.autoStartFocus = true;
+      const heard = listen(t);
+      at(17, 25);
+      t.timer.switchMode("break", true);
+      minutes(5); // the break crosses at 17:30, the focus auto-starts
+      await vi.advanceTimersByTimeAsync(0);
+      expect(heard).toEqual(["started A"]);
+      at(6, 0, 0, 3);
+      vi.advanceTimersByTime(50);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.timer.getState()).toMatchObject({ mode: "focus", isRunning: false });
+      expect(heard).toEqual(["started A", "closed A"]);
+    });
+
+    it("a sleep pause, a pause and a resume: nothing until the end", async () => {
+      const t = lifecycle();
+      const heard = listen(t);
+      at(22, 0);
+      t.timer.start();
+      minutes(10);
+      at(6, 0, 0, 3); // the lid opens: paused at the last tick
+      vi.advanceTimersByTime(50);
+      expect(t.timer.getState().isRunning).toBe(false);
+      t.timer.start();
+      minutes(5);
+      t.timer.pause();
+      minutes(5);
+      t.timer.start();
+      expect(heard).toEqual(["started A"]);
+      minutes(10);
+      await t.timer.finish();
+      expect(heard).toEqual(["started A", "ended A"]);
+    });
+
+    it("a task switch with Split at the switch: one focus, one end, on its last line", async () => {
+      const t = lifecycle("- [ ] Write docs 🆔 abc123\n- [ ] Review 🆔 rev456\n");
+      t.stub.settings.taskSwitchLogging = "split";
+      const heard = listen(t);
+      t.timer.setTask("Write docs", PATH, "abc123");
+      t.timer.start();
+      minutes(10);
+      t.timer.setTask("Review", PATH, "rev456");
+      minutes(15);
+      await t.timer.finish();
+      expect(t.lines()).toHaveLength(2);
+      expect(heard).toEqual(["started A", "ended A"]);
+    });
+
+    it("an unload mid-focus: nothing — the session is kept for the next start", async () => {
+      const t = lifecycle();
+      const heard = listen(t);
+      t.timer.start();
+      minutes(10);
+      t.lm.dispose();
+      t.timer.dispose();
+      // A late end of the unloaded engine writes and says nothing.
+      await t.lm.endSession("finished");
+      t.lm.discardSession();
+      expect(heard).toEqual(["started A"]);
+    });
+  });
+
   it("cancel() is gone: it ended a session without claiming the end (F60)", () => {
     const t = lifecycle();
     expect((t.timer as unknown as { cancel?: unknown }).cancel).toBeUndefined();

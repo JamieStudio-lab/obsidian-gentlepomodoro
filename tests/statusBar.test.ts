@@ -23,6 +23,7 @@ import {
 } from "../statusBar";
 import { formatEndTime } from "../endTime";
 import { NO_LOG_FOLDER_HINT, logFolderHint } from "../focusTotals";
+import { FOCUS_NOTE_RUNNING_TITLE } from "../focusNote";
 import { DEFAULT_SETTINGS } from "../constants";
 import type { MomentFactory } from "../momentTypes";
 import type { TimerState } from "../types";
@@ -373,9 +374,7 @@ describe("the menu", () => {
 
   it("offers a note on the last session after today's log, only while the note is offered", () => {
     // Two arguments, as every call before 0.7.1: no note.
-    expect(titles(statusMenuEntries(idle, "hidden"))).not.toContain(
-      "Add a note to the last session"
-    );
+    expect(titles(statusMenuEntries(idle, "hidden"))).not.toContain("Add a focus note");
     expect(titles(statusMenuEntries(running, "clock", false))).toEqual(
       titles(statusMenuEntries(running, "clock"))
     );
@@ -384,11 +383,34 @@ describe("the menu", () => {
       const at = entries.findIndex((e) => e?.action === "log");
       expect(entries[at + 1]).toEqual({
         action: "note",
-        title: "Add a note to the last session",
+        title: "Add a focus note",
         icon: "notebook-pen",
       });
       // Nothing else moved.
       expect(entries.filter((e) => e?.action !== "note")).toEqual(statusMenuEntries(s, "hidden"));
+    }
+  });
+
+  it("names the note for the running focus while one is open (0.7.5)", () => {
+    for (const s of [idle, running, paused]) {
+      const entries = statusMenuEntries(s, "hidden", true, true);
+      const at = entries.findIndex((e) => e?.action === "log");
+      expect(entries[at + 1]).toEqual({
+        action: "note",
+        title: "Note for this focus",
+        icon: "notebook-pen",
+      });
+      expect(FOCUS_NOTE_RUNNING_TITLE).toBe("Note for this focus");
+      // Nothing else moved, and only the title did.
+      expect(entries.map((e) => e?.action)).toEqual(
+        statusMenuEntries(s, "hidden", true).map((e) => e?.action)
+      );
+      // The setting off: no entry, focus or not.
+      expect(statusMenuEntries(s, "hidden", false, true)).toEqual(statusMenuEntries(s, "hidden"));
+      // No focus open: the 0.7.1 name.
+      expect(statusMenuEntries(s, "hidden", true, false)).toEqual(
+        statusMenuEntries(s, "hidden", true)
+      );
     }
   });
 
@@ -473,8 +495,11 @@ describe("the plugin's wiring", () => {
       "private openStatusMenu(evt: MouseEvent): void {",
       "private closeStaleStatusMenu("
     );
+    // Named for the running focus while one is open (0.7.5): the store's own
+    // word on it, read when the menu is built.
+    expect(open).toContain("const focusOpen = this.focusNotes.running !== null;");
     expect(open).toContain(
-      "for (const entry of statusMenuEntries(state, time, this.settings.focusNoteEnabled)) {"
+      "for (const entry of statusMenuEntries(state, time, this.settings.focusNoteEnabled, focusOpen)) {"
     );
     // Its own case: the default reads any other action as a time display, and
     // "note" would set it to "e".

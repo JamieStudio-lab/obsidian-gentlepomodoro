@@ -31,14 +31,17 @@ import {
   newestFocusNote,
   parseFocusTotalSeconds,
   parseLogLine,
+  readLogTime,
   readSessionNote,
   replaceTaskValue,
   sanitizeAlias,
+  sessionNoteLine,
   setSessionNote,
   type EndedBy,
   type FocusNote,
   type FoundFocusNote,
   type SessionLog,
+  type SessionNoteLine,
   type StartedBy,
 } from "./logLine";
 import type { FileNoteLine, FocusNoteHooks, FocusNoteTarget, NoteWriteResult } from "./focusNote";
@@ -367,6 +370,9 @@ export class LogManager {
   // The focus note's store (focusNote.ts), told when a counted focus ends
   // and when a focus opens. Set by main.ts's onload, null at its unload.
   private focusNoteHooks: FocusNoteHooks | null = null;
+  // The session endSession is ending now, if any: its end tells the focus note
+  // (ended or focusClosed), so a discard while its line is written does not.
+  private endingSession: ActiveSessionLog | null = null;
 
   constructor(plugin: GentlePomoPlugin, device: LogManagerDevice | null = null) {
     this.plugin = plugin;
@@ -432,24 +438,29 @@ export class LogManager {
     }
 
     this.closedSegments = [];
+    const sessionId = newSessionId();
+    const startTime = moment();
     this.currentSession = {
       mode,
       taskName: taskName || NO_TASK_LABEL,
       taskPath,
       taskId,
       scheduledDurationMinutes: durationMinutes,
-      startTime: moment(),
+      startTime,
       pauses: [],
       status: "cancelled",
       breakType,
-      sessionId: newSessionId(),
+      sessionId,
       startedBy,
       sleeps: [],
     };
     this.saveOpenSession();
     // The one place a new focus opens — Start, an auto-start, a Reset while a
     // focus runs. A resume returned above, and a break closes no card (0.7.1).
-    if (mode === "focus") this.callFocusNoteHook((hooks) => hooks.focusStarted());
+    if (mode === "focus") {
+      const open = { sessionId, startMs: startTime.valueOf(), logs: this.keepsLog() };
+      this.callFocusNoteHook((hooks) => hooks.focusStarted(open));
+    }
   }
 
   /**
@@ -543,8 +554,9 @@ export class LogManager {
     this.openSaved = true;
   }
 
-  /** Whether a session's lines are written at all: no log folder, no log. */
-  private keepsLog(): boolean {
+  /** Whether a session's lines are written at all: no log folder, no log.
+   *  main.ts reads it too, for the running focus's box (review round 2). */
+  keepsLog(): boolean {
     return Boolean(this.plugin.settings.logFolderPath);
   }
 
@@ -667,9 +679,27 @@ export class LogManager {
 
   /**
    * Throw the open session away: no line, nothing counted. Reset (F7), and
-   * the engine's guard against a stray session outliving its mode.
+   * the engine's guard against a stray session outliving its mode. A focus
+   * thrown away tells the focus note it will write no line (0.7.5), so its
+   * kept words may go on with the next focus — the only place a discarded
+   * focus says so; an end closes its session without a word here.
    */
   discardSession() {
+    const open = this.currentSession;
+    this.closeOpenSession();
+    if (
+      open?.mode === "focus" &&
+      open !== this.endingSession &&
+      isSessionId(open.sessionId) &&
+      !this.disposed
+    ) {
+      const sessionId = open.sessionId;
+      this.callFocusNoteHook((hooks) => hooks.focusClosed(sessionId));
+    }
+  }
+
+  /** The open session's fields cleared and its save forgotten, with no hook. */
+  private closeOpenSession() {
     const open = this.currentSession;
     this.currentSession = null;
     this.currentPauseStart = null;
@@ -719,6 +749,10 @@ export class LogManager {
     // continuation of the unloaded plugin writes nothing.
     if (!open || this.disposed) return false;
     const closed = this.closedSegments;
+    // Whether the store heard `ended`: a focus that did not is told it wrote
+    // no line (focusClosed, in the finally) — exactly one of the two (0.7.5).
+    let told = false;
+    this.endingSession = open;
 
     try {
       const endTime = end.endAt === undefined ? moment() : moment(end.endAt);
@@ -774,14 +808,24 @@ export class LogManager {
           taskName: written?.taskName ?? last.taskName,
           taskPath: last.taskPath,
         };
+        told = true;
         this.callFocusNoteHook((hooks) => hooks.ended(target));
       }
       return true;
     } finally {
+      // Under a minute, or an end that threw: the focus writes no line, and
+      // its kept words may go on with the next focus. Not once disposed: the
+      // reloaded plugin's store is another (its startup look settles them).
+      // Whether or not a session opened meanwhile — that guards the closing.
+      if (!told && open.mode === "focus" && isSessionId(open.sessionId) && !this.disposed) {
+        const sessionId = open.sessionId;
+        this.callFocusNoteHook((hooks) => hooks.focusClosed(sessionId));
+      }
       // In a finally (F22): a session left open after a failed end was
       // resumed by the next start, and that line then carried both sessions.
       // Only if it is still this session — one opened meanwhile is not ours.
-      if (this.currentSession === open) this.discardSession();
+      if (this.currentSession === open) this.closeOpenSession();
+      if (this.endingSession === open) this.endingSession = null;
     }
   }
 
@@ -1178,6 +1222,23 @@ export class LogManager {
     try {
       for (const saved of [...this.unfinished]) {
         if (this.disposed) break;
+        // A focus whose line is already in the log, or waiting in the queue,
+        // is never offered (0.7.5): an end whose write landed as Obsidian
+        // closed saved it as open, and "Log it" wrote it a second time. Found
+        // by its Session ID, so a session saved by 0.6.9 (none) is asked.
+        if (saved.mode === "focus" && isSessionId(saved.sessionId)) {
+          let inLog = false;
+          try {
+            inLog = await this.hasSessionLine(saved.sessionId, saved.startMs);
+          } catch (e) {
+            logger.warn("Could not look for an unfinished session's line in the log", e);
+          }
+          if (this.disposed) break;
+          if (inLog) {
+            this.forgetUnfinished(saved);
+            continue;
+          }
+        }
         const long = recoveredLongSession(
           saved,
           (ms) => moment(ms),
@@ -1194,7 +1255,15 @@ export class LogManager {
         if (answer === "log") await this.logUnfinished(saved);
         else if (answer === "planned" && long !== null) {
           await this.logUnfinished(saved, plannedSessionEnd(long));
-        } else if (answer === "discard") this.forgetUnfinished(saved);
+        } else if (answer === "discard") {
+          this.forgetUnfinished(saved);
+          // It will write no line: a note kept for it may go on with the next
+          // focus (0.7.5). "Later" says nothing — it may still be logged.
+          if (saved.mode === "focus" && isSessionId(saved.sessionId)) {
+            const sessionId = saved.sessionId;
+            this.callFocusNoteHook((hooks) => hooks.focusClosed(sessionId));
+          }
+        }
       }
     } finally {
       this.offering = false;
@@ -1211,6 +1280,11 @@ export class LogManager {
    * folder was emptied while the question was open: then nothing could be
    * written or kept, and it waits for the next start. After dispose nothing
    * (F19): the reloaded plugin offers it.
+   *
+   * A focus with a Session ID tells the focus note (0.7.5): `recovered` with
+   * the line it wrote — a note kept for it goes on that line — or, under a
+   * minute, `focusClosed`: no line, so its note may go on with the next focus.
+   * Nothing once disposed.
    */
   async logUnfinished(
     saved: SavedSession,
@@ -1218,13 +1292,33 @@ export class LogManager {
   ): Promise<void> {
     if (this.disposed || !this.keepsLog()) return;
     const { session, closed } = recoveredSession(saved, (ms) => moment(ms), end);
+    const counted = loggedTotalSeconds(session) >= MIN_SESSION_SECONDS;
+    const parts = counted ? segmentLogs(session, closed) : [];
+    let written: WrittenLog | null = null;
     try {
-      if (loggedTotalSeconds(session) >= MIN_SESSION_SECONDS) {
-        await this.writeLog(segmentLogs(session, closed));
-      }
+      if (counted) written = await this.writeLog(parts);
     } finally {
       this.forgetUnfinished(saved);
     }
+    const sessionId = saved.sessionId;
+    if (this.disposed || saved.mode !== "focus" || !isSessionId(sessionId)) return;
+    if (!counted) {
+      this.callFocusNoteHook((hooks) => hooks.focusClosed(sessionId));
+      return;
+    }
+    if (written === null) return;
+    // Built as endSession builds it: the note goes on the last line.
+    const last = parts[parts.length - 1];
+    const target: FocusNoteTarget = {
+      sessionId,
+      path: written.path,
+      logged: written.queued ? "queued" : "file",
+      startMs: session.startTime.valueOf(),
+      endMs: session.endTime.valueOf(),
+      taskName: written.taskName,
+      taskPath: last.taskPath,
+    };
+    this.callFocusNoteHook((hooks) => hooks.recovered(target));
   }
 
   /**
@@ -1267,6 +1361,9 @@ export class LogManager {
   private async retryUnwritten(): Promise<number> {
     let written = 0;
     let focus = false;
+    // The Session IDs of the focus lines written, for the focus note (0.7.5):
+    // a note owed to one of them waited for its line, and it is there now.
+    const sessionIds: string[] = [];
     while (this.unwritten.length > 0) {
       const entry = this.unwritten[0];
       try {
@@ -1283,9 +1380,17 @@ export class LogManager {
       this.saveUnwritten();
       written += entry.lines.length;
       focus ||= entry.focus;
+      for (const line of entry.lines) {
+        const parsed = parseLogLine(line);
+        const sessionId = parsed?.kind === "focus" ? parsed.values.get("Session") : undefined;
+        if (isSessionId(sessionId) && !sessionIds.includes(sessionId)) sessionIds.push(sessionId);
+      }
     }
     if (focus) this.invalidateTodayTotal();
     if (written > 0) new Notice(unwrittenLinesWrittenMessage(written));
+    if (sessionIds.length > 0 && !this.disposed) {
+      this.callFocusNoteHook((hooks) => hooks.linesWritten(sessionIds));
+    }
     return written;
   }
 
@@ -1300,7 +1405,7 @@ export class LogManager {
    * Write a session's lines — one, or one per segment of a split session.
    * Says where they went (WrittenLog): null with no log folder, `queued` when
    * the write failed and they wait to be retried. endSession hands that to the
-   * focus note; a recovered session's caller (logUnfinished) does not.
+   * focus note, and so does a recovered session's caller (logUnfinished, 0.7.5).
    */
   private async writeLog(parts: SegmentLine[]): Promise<WrittenLog | null> {
     // Lines that failed before go first, so the file keeps its order.
@@ -1465,6 +1570,70 @@ export class LogManager {
       const file = vault.getAbstractFileByPath(path);
       if (!(file instanceof TFile)) continue;
       if (readSessionNote(await vault.read(file), target.sessionId).found) return file;
+    }
+    return null;
+  }
+
+  /**
+   * Session `sessionId`'s focus line as a note target (0.7.5), for the startup
+   * look at notes kept for a focus that was running at unload: first the lines
+   * waiting in the retry queue (`logged: "queued"`), else the files a note's
+   * write looks in — the start's day's, today's and the day before's, "Day
+   * starts at" counted, under the log folder as it is now — on cached reads.
+   * The session's LAST focus line (sessionNoteLine), as a note goes there.
+   * Null when there is none, or when its Start or End cannot be read. A read
+   * that fails throws: "not found" is an answer the caller acts on.
+   */
+  async findSessionLine(sessionId: string, startMs: number): Promise<FocusNoteTarget | null> {
+    const found = await this.searchSessionLine(sessionId, startMs);
+    if (found === null) return null;
+    const start = readLogTime(found.line.start);
+    const end = readLogTime(found.line.end);
+    if (start === null || end === null) return null;
+    return {
+      sessionId,
+      path: found.path,
+      logged: found.queued ? "queued" : "file",
+      startMs: start * 1000,
+      endMs: end * 1000,
+      taskName: found.line.taskName,
+    };
+  }
+
+  /**
+   * Whether a focus line of session `sessionId` is in the log or waiting in
+   * the retry queue (0.7.5) — findSessionLine's search, its times readable or
+   * not. The recovery dialog never offers such a session.
+   */
+  async hasSessionLine(sessionId: string, startMs: number): Promise<boolean> {
+    return (await this.searchSessionLine(sessionId, startMs)) !== null;
+  }
+
+  private async searchSessionLine(
+    sessionId: string,
+    startMs: number
+  ): Promise<{ path: string; queued: boolean; line: SessionNoteLine } | null> {
+    if (!isSessionId(sessionId)) return null;
+    // The queue first, newest entry first: its lines are what the timer wrote,
+    // and a session's lines all went into one entry.
+    for (let i = this.unwritten.length - 1; i >= 0; i--) {
+      const entry = this.unwritten[i];
+      const line = sessionNoteLine(entry.lines.join("\n"), sessionId);
+      if (line !== null) return { path: entry.path, queued: true, line };
+    }
+    const settings = this.plugin.settings;
+    if (!settings.logFolderPath) return null;
+    const vault = this.plugin.app.vault;
+    const days = [
+      logicalDate(moment(startMs), settings.dayStartHour),
+      logicalDate(moment(), settings.dayStartHour),
+      logicalDateBefore(moment(), settings.dayStartHour, 1),
+    ];
+    for (const path of new Set(days.map((day) => dailyLogPath(settings.logFolderPath, day)))) {
+      const file = vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile)) continue;
+      const line = sessionNoteLine(await vault.cachedRead(file), sessionId);
+      if (line !== null) return { path: file.path, queued: false, line };
     }
     return null;
   }

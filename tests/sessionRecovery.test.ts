@@ -1318,6 +1318,223 @@ describe("LogManager keeps the open session on this device (F23)", () => {
       expect(readSavedSessions(storage.load(UNFINISHED_SESSIONS_KEY))).toEqual([other]);
     });
   });
+
+  // §2.2 item 7 of the 0.7.5 spec, a fix of its own: an end whose write landed
+  // as Obsidian closed left its session saved as open, and the next start
+  // offered it — "Log it" then wrote its line a second time. Since 0.6.9.
+  describe("a focus already in the log is never offered (0.7.5)", () => {
+    const ID = "s7k2m9qx4w";
+    const tail = { startedBy: "start" as const, sleeps: [] };
+    const mine = saved({ ...tail, sessionId: ID });
+    /** The line its end wrote: a made-up session, formatted as the timer does. */
+    const lineOf = (s: SavedSession) => formatLogLine(recoveredSession(s, at).session);
+    const hooks = () => ({
+      ended: vi.fn(),
+      focusStarted: vi.fn(),
+      focusClosed: vi.fn(),
+      recovered: vi.fn(),
+      linesWritten: vi.fn(),
+    });
+
+    it("skips and forgets one whose line is in its day's file: not asked, nothing written, no hook", async () => {
+      const storage = memoryStorage();
+      storage.save(UNFINISHED_SESSIONS_KEY, [mine]);
+      const { lm, vault } = setup(storage);
+      vault.contents[LOG] = `${lineOf(mine)}\n`;
+      const before = vault.contents[LOG];
+      const told = hooks();
+      lm.setFocusNoteHooks(told);
+      const ask = vi.fn(() => Promise.resolve<RecoveryAnswer>("log"));
+      await lm.offerUnfinishedSessions(ask);
+      expect(ask).not.toHaveBeenCalled();
+      expect(vault.contents[LOG]).toBe(before);
+      expect(lm.unfinishedSessions()).toEqual([]);
+      expect(storage.load(UNFINISHED_SESSIONS_KEY)).toBeNull();
+      for (const hook of Object.values(told)) expect(hook).not.toHaveBeenCalled();
+      // Not asked at the next start either.
+      await setup(storage).lm.offerUnfinishedSessions(ask);
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it("skips one whose line waits in the retry queue: the retry writes it", async () => {
+      const storage = memoryStorage();
+      storage.save(UNFINISHED_SESSIONS_KEY, [mine]);
+      storage.save(UNWRITTEN_LINES_KEY, [
+        { path: LOG, folder: "Logs", lines: [lineOf(mine)], focus: true },
+      ]);
+      const { lm, vault } = setup(storage);
+      // The queue cannot be written yet.
+      vi.spyOn(vault, "process").mockRejectedValue(new Error("locked"));
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const ask = vi.fn(() => Promise.resolve<RecoveryAnswer>("log"));
+      await lm.offerUnfinishedSessions(ask);
+      expect(ask).not.toHaveBeenCalled();
+      expect(lm.unfinishedSessions()).toEqual([]);
+      expect(lines(vault)).toEqual([]);
+      expect(readUnwrittenLines(storage.load(UNWRITTEN_LINES_KEY))).toHaveLength(1);
+    });
+
+    it("skips one whose line is there with times that cannot be read", async () => {
+      const storage = memoryStorage();
+      storage.save(UNFINISHED_SESSIONS_KEY, [mine]);
+      const { lm, vault } = setup(storage);
+      vault.contents[LOG] = `${lineOf(mine).replace("2026-10-02 09:00:00", "this morning")}\n`;
+      const ask = vi.fn(() => Promise.resolve<RecoveryAnswer>("log"));
+      await lm.offerUnfinishedSessions(ask);
+      expect(ask).not.toHaveBeenCalled();
+      expect(lm.unfinishedSessions()).toEqual([]);
+      expect(lines(vault)).toHaveLength(1);
+    });
+
+    it("asks as before about one whose line is not there, and Log it writes one line", async () => {
+      const storage = memoryStorage();
+      storage.save(UNFINISHED_SESSIONS_KEY, [mine]);
+      const { lm, vault } = setup(storage);
+      // Another session's line is there; not this one's.
+      vault.contents[LOG] =
+        `${lineOf(saved({ ...tail, sessionId: "s000000000", startMs: t(8, 0), lastSeenMs: t(8, 30) }))}\n`;
+      const ask = vi.fn(() => Promise.resolve<RecoveryAnswer>("log"));
+      await lm.offerUnfinishedSessions(ask);
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(lines(vault)).toHaveLength(2);
+      expect(lines(vault).filter((line) => line.includes(ID))).toHaveLength(1);
+      expect(lm.unfinishedSessions()).toEqual([]);
+    });
+
+    it("asks as before about a break, and about a focus saved with no Session ID (0.6.9)", async () => {
+      const storage = memoryStorage();
+      const rest = saved({
+        mode: "break",
+        breakType: "short",
+        sessionId: ID,
+        startedBy: "auto",
+        sleeps: [],
+        startMs: t(8, 0),
+        lastSeenMs: t(8, 5),
+        scheduledMinutes: 5,
+        taskName: "No Task",
+        taskPath: undefined,
+        taskId: undefined,
+      });
+      const old = saved();
+      storage.save(UNFINISHED_SESSIONS_KEY, [rest, old]);
+      const { lm, vault } = setup(storage);
+      // The break's Session is in the log: it is no focus, so it is asked.
+      vault.contents[LOG] = `${lineOf(rest)}\n`;
+      const asked: SavedSession[] = [];
+      await lm.offerUnfinishedSessions((s) => {
+        asked.push(s);
+        return Promise.resolve("later");
+      });
+      expect(asked).toEqual([rest, old]);
+      expect(lm.unfinishedSessions()).toEqual([rest, old]);
+    });
+
+    it("asks as before when the look fails", async () => {
+      const storage = memoryStorage();
+      storage.save(UNFINISHED_SESSIONS_KEY, [mine]);
+      const { lm, vault } = setup(storage);
+      vault.contents[LOG] = `${lineOf(mine)}\n`;
+      vi.spyOn(vault, "cachedRead").mockRejectedValue(new Error("timed out"));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const ask = vi.fn(() => Promise.resolve<RecoveryAnswer>("later"));
+      await lm.offerUnfinishedSessions(ask);
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalled();
+      expect(lm.unfinishedSessions()).toEqual([mine]);
+    });
+
+    it("asks nothing more and forgets nothing once unloaded during the look", async () => {
+      const storage = memoryStorage();
+      const second = saved({
+        ...tail,
+        sessionId: "s000000000",
+        startMs: t(8, 0),
+        lastSeenMs: t(8, 30),
+      });
+      storage.save(UNFINISHED_SESSIONS_KEY, [mine, second]);
+      const { lm, vault } = setup(storage);
+      vault.contents[LOG] = `${lineOf(mine)}\n`;
+      let land: () => void = () => undefined;
+      const read = vault.cachedRead.bind(vault);
+      vi.spyOn(vault, "cachedRead").mockImplementationOnce(
+        (file) =>
+          new Promise((resolveRead) => {
+            land = () => {
+              void read(file).then(resolveRead);
+            };
+          })
+      );
+      const ask = vi.fn(() => Promise.resolve<RecoveryAnswer>("log"));
+      const round = lm.offerUnfinishedSessions(ask);
+      await vi.waitFor(() => {
+        expect(vault.cachedRead).toHaveBeenCalled();
+      });
+      lm.dispose();
+      land();
+      await round;
+      expect(ask).not.toHaveBeenCalled();
+      expect(readSavedSessions(storage.load(UNFINISHED_SESSIONS_KEY))).toEqual([mine, second]);
+    });
+
+    it("still asks about the next session after one it skipped", async () => {
+      const storage = memoryStorage();
+      const next = saved({
+        ...tail,
+        sessionId: "s000000000",
+        startMs: t(8, 0),
+        lastSeenMs: t(8, 30),
+      });
+      storage.save(UNFINISHED_SESSIONS_KEY, [mine, next]);
+      const { lm, vault } = setup(storage);
+      vault.contents[LOG] = `${lineOf(mine)}\n`;
+      const asked: SavedSession[] = [];
+      await lm.offerUnfinishedSessions((s) => {
+        asked.push(s);
+        return Promise.resolve("log");
+      });
+      expect(asked).toEqual([next]);
+      expect(lines(vault)).toHaveLength(2);
+      expect(lm.unfinishedSessions()).toEqual([]);
+    });
+
+    it("survives the unload race end to end: the line lands after the reload, and is logged once", async () => {
+      // The end awaits its write; the plugin unloads (the open session is
+      // saved), the reloaded one moves it to the unfinished list, and then the
+      // old write lands.
+      const storage = memoryStorage();
+      const old = setup(storage);
+      const process = old.vault.process.bind(old.vault);
+      let land: () => void = () => undefined;
+      vi.spyOn(old.vault, "process").mockImplementationOnce(
+        (file, fn) =>
+          new Promise((resolveProcess) => {
+            land = () => {
+              void process(file, fn).then(resolveProcess);
+            };
+          })
+      );
+      old.lm.startSession("focus", "Write docs", 25);
+      vi.setSystemTime(t(9, 25));
+      const ending = old.lm.endSession("finished");
+      await vi.waitFor(() => {
+        expect(old.vault.process).toHaveBeenCalled();
+      });
+      old.lm.dispose();
+      // The reloaded plugin reads the same vault.
+      const reloaded = new LogManager(old.plugin, { storage, plannedMs: () => null });
+      expect(reloaded.unfinishedSessions()).toHaveLength(1);
+      land();
+      expect(await ending).toBe(true);
+      expect(lines(old.vault)).toHaveLength(1);
+
+      const ask = vi.fn(() => Promise.resolve<RecoveryAnswer>("log"));
+      await reloaded.offerUnfinishedSessions(ask);
+      expect(ask).not.toHaveBeenCalled();
+      expect(lines(old.vault)).toHaveLength(1);
+      expect(storage.load(UNFINISHED_SESSIONS_KEY)).toBeNull();
+    });
+  });
 });
 
 describe("taskLinkAfterMove (F27)", () => {
@@ -1488,8 +1705,12 @@ describe("main.ts wires it", () => {
 
   it("writes kept lines and asks about unfinished sessions once the layout is ready", () => {
     const ready = onload.slice(onload.indexOf("this.app.workspace.onLayoutReady(() => {"));
-    expect(ready).toContain("void this.logManager.retryUnwrittenLines();");
-    expect(ready).toContain("void this.offerUnfinishedSessions();");
+    // 0.7.5: one chain — the retry, the owed focus notes, the startup look
+    // for parked notes' lines, and only then the dialog — which a throw
+    // before it is caught for, so it still opens.
+    expect(ready).toContain(
+      'void this.logManager .retryUnwrittenLines() .then(() => { this.focusNotes.flushOwed(); return this.settleParkedNotes(); }) .catch((e: unknown) => logger.error("Startup look for focus notes failed:", e)) .then(() => this.offerUnfinishedSessions());'
+    );
   });
 
   it("leaves the open session saved at unload: the manager is disposed, never ended", () => {

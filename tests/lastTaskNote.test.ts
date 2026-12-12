@@ -7,7 +7,9 @@ import type { TFile } from "obsidian";
 import { LogManager } from "../logManager";
 import { logTaskId, logicalDateBefore, newestFocusNote, type ParsedLogLine } from "../logLine";
 import {
+  FOCUS_NOTE_EDIT_LABEL,
   FocusNoteStore,
+  LAST_NOTE_EDIT_LABEL,
   lastNoteWhen,
   type FocusNoteHost,
   type FocusNoteTarget,
@@ -19,6 +21,9 @@ import type { MomentFactory } from "../momentTypes";
 import { fakeVault, linkCache } from "./fakeVault";
 import { memoryStorage } from "./memoryStorage";
 import { callbackBody } from "./sourceText";
+import { GentlePomoView } from "../GentlePomoView";
+import { SlotGroup, SlotPart } from "../slotMotion";
+import { stubEl, type StubEl } from "../__mocks__/obsidian";
 import { parseRules, stripComments } from "./cssRules";
 
 /**
@@ -577,7 +582,9 @@ describe("the view's Last time line", () => {
   });
 
   it("hides while the card shows in this panel, and writes text only", () => {
-    expect(paint).toContain("const cardShowing = store.target !== null && store.cardOpen;");
+    // 0.7.5: the store says whether the card shows — the session's card, or
+    // the running focus's box the pencil opened.
+    expect(paint).toContain("const cardShowing = store.cardShown;");
     // 0.7.3: the row shows whenever the focus note is on and the card is not
     // showing — with or without a note to show.
     expect(paint).toContain("const shown = this.plugin.settings.focusNoteEnabled && !cardShowing;");
@@ -630,6 +637,116 @@ describe("the view's Last time line", () => {
     expect(code).toContain(
       "this.register(() => this.plugin.focusNotes.offChange(this.lastNoteListener));"
     );
+  });
+
+  it("names the pencil for a running focus behind its own key, never the paint key (0.7.5)", () => {
+    // A move of the paint key on a showing row dips its words (slotMotion):
+    // a focus starting at the zero crossing, a Skip under a minute or a Reset
+    // must not. So `running` is not in it...
+    const keyAt = paint.indexOf("const key = JSON.stringify(");
+    const keyText = paint.slice(keyAt, paint.indexOf(";", keyAt));
+    expect(keyAt).toBeGreaterThan(-1);
+    expect(keyText).not.toMatch(/running/);
+    // ...and the pencil's name has its own key, checked and set before the
+    // paint key's early return, touching only the attribute.
+    const own =
+      'const running = store.running !== null; if (running !== this.lastNoteEditRunning && this.lastNoteEditBtn) { this.lastNoteEditRunning = running; this.lastNoteEditBtn.setAttr( "aria-label", running ? FOCUS_NOTE_EDIT_LABEL : LAST_NOTE_EDIT_LABEL ); }';
+    expect(paint).toContain(own);
+    expect(paint.indexOf(own)).toBeLessThan(
+      paint.indexOf("if (key === this.lastNotePaintKey) return;")
+    );
+    // Nothing between the pencil's key and the paint key's return moves the slot.
+    const between = paint.slice(
+      paint.indexOf(own) + own.length,
+      paint.indexOf("if (key === this.lastNotePaintKey) return;")
+    );
+    expect(between).not.toMatch(/part\.|show\(|animate/);
+    // A reopened view sets it again.
+    expect(squash(view)).toContain(
+      "this.lastNotePaintKey = null; this.lastNoteEditRunning = null;"
+    );
+  });
+
+  it("the row showing: a focus starting and closing moves no slot, only the pencil's name (0.7.5)", () => {
+    vi.stubGlobal("moment", moment);
+    try {
+      const store = new FocusNoteStore({
+        storage: memoryStorage(),
+        enabled: () => true,
+        write: () => Promise.resolve("saved" as NoteWriteResult),
+        notice: () => undefined,
+        now: () => Date.now(),
+      });
+      const group = new SlotGroup({
+        reduceMotion: () => false,
+        measure: () => ({
+          height: 40,
+          marginTop: 0,
+          marginBottom: 0,
+          paddingTop: 4,
+          paddingBottom: 4,
+          borderTop: 0,
+          borderBottom: 0,
+          opacity: 1,
+        }),
+        rowGap: () => 12,
+      });
+      const el = stubEl("gp-last-note");
+      const moves: unknown[] = [];
+      (el as unknown as { animate: unknown }).animate = (keyframes: unknown) => {
+        moves.push(keyframes);
+        return { finished: new Promise<void>(() => undefined), cancel: () => undefined };
+      };
+      // The stub has setAttr; the row's words use the DOM's setAttribute.
+      const textEl = Object.assign(stubEl(), {
+        setAttribute(this: StubEl, name: string, value: string) {
+          this.setAttr(name, value);
+        },
+      });
+      const editBtn: StubEl = stubEl("gp-last-note-edit", "button");
+      editBtn.setAttr("aria-label", LAST_NOTE_EDIT_LABEL);
+      const part = new SlotPart(el as unknown as HTMLElement, group);
+      // A view with only the fields paintLastNote reads: the row showing a note.
+      const view = Object.assign(Object.create(GentlePomoView.prototype) as object, {
+        plugin: { settings: { focusNoteEnabled: true }, focusNotes: store },
+        lastNoteEl: el,
+        lastNoteWhenEl: stubEl(),
+        lastNoteFaceEl: stubEl(),
+        lastNoteTextEl: textEl,
+        lastNoteEditBtn: editBtn,
+        lastNoteEditRunning: null,
+        lastNotePaintKey: null,
+        lastNoteReadKey: "read",
+        lastNoteFocusEdit: false,
+        lastNoteShownDay: null,
+        lastNotePart: part,
+        lastNote: {
+          sessionId: "s000000001",
+          start: "2026-11-03 10:00:00",
+          note: { face: null, text: "made up words" },
+          daysAgo: 0,
+          day: "2026-11-03",
+        },
+      }) as unknown as { paintLastNote(today: string): void };
+      const paintRow = () => view.paintLastNote("2026-11-03");
+      paintRow();
+      group.arm();
+      expect(part.current).toBe("shown");
+      const before = moves.length;
+      // A focus starts (auto-start at the zero crossing): no dip, the name switches.
+      store.focusStarted({ sessionId: "s000000009", startMs: Date.now(), logs: true });
+      paintRow();
+      expect(moves).toHaveLength(before);
+      expect(editBtn.attrs["aria-label"]).toBe(FOCUS_NOTE_EDIT_LABEL);
+      // Reset or a Skip under a minute: the focus closes; no dip, the name back.
+      store.focusClosed("s000000009");
+      paintRow();
+      expect(moves).toHaveLength(before);
+      expect(editBtn.attrs["aria-label"]).toBe(LAST_NOTE_EDIT_LABEL);
+      expect(part.current).toBe("shown");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keys the paint on whether it shows, and on the label when no note shows (0.7.3)", () => {

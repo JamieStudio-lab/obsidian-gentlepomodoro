@@ -1,4 +1,4 @@
-import { FOCUS_NOTE_COMMAND_NAME } from "./focusNote";
+import { FOCUS_NOTE_COMMAND_NAME, FOCUS_NOTE_RUNNING_TITLE } from "./focusNote";
 import type { TimerState } from "./types";
 
 /**
@@ -274,7 +274,8 @@ const TIME_MENU: Record<StatusBarTime, { title: string; icon: string }> = {
 export function statusMenuEntries(
   state: TimerState,
   time: StatusBarTime,
-  offerNote = false
+  offerNote = false,
+  focusOpen = false
 ): (StatusMenuEntry | null)[] {
   const phase = statusBarPhase(state);
   const entries: (StatusMenuEntry | null)[] = [];
@@ -291,9 +292,12 @@ export function statusMenuEntries(
   // hover over the item cannot open anything, so the menu is the way in.
   entries.push({ action: "log", title: "Open today's log", icon: "file-text" });
   // The focus note (0.7.1), only while it is offered: it acts on a logged
-  // session, never on the clock.
+  // session, never on the clock — or, while a focus is open in the log
+  // (`focusOpen`, 0.7.5: running or paused), on that focus's note, and is
+  // named for it.
   if (offerNote) {
-    entries.push({ action: "note", title: FOCUS_NOTE_COMMAND_NAME, icon: "notebook-pen" });
+    const title = focusOpen ? FOCUS_NOTE_RUNNING_TITLE : FOCUS_NOTE_COMMAND_NAME;
+    entries.push({ action: "note", title, icon: "notebook-pen" });
   }
   entries.push(null);
   for (const id of STATUS_BAR_TIME_IDS) {

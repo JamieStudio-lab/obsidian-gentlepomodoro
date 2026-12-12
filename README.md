@@ -2,7 +2,7 @@
 
 A calm Pomodoro timer for Obsidian. Instead of a ticking clock, a picture changes slowly from day to night as you focus. Link a session to a task from the Tasks plugin, and keep a daily log you can read with Dataview.
 
-> **v0.7.4 (beta).** In the Obsidian [Community Plugins catalog](https://obsidian.md/plugins?id=gentle-pomo). See [Install](#install).
+> **v0.7.5 (beta).** In the Obsidian [Community Plugins catalog](https://obsidian.md/plugins?id=gentle-pomo). See [Install](#install).
 
 ## Features
 
@@ -52,7 +52,7 @@ A calm Pomodoro timer for Obsidian. Instead of a ticking clock, a picture change
 - Each line is made of Dataview fields, so Dataview can read it. See [Log format](#log-format).
 - **Copy a ready-made table** into any note from **Settings → Log tables**. See [Log tables](#log-tables).
 - **Export sessions** to a CSV or JSON Lines file. See [Export sessions](#export-sessions).
-- **Focus note** (opt-in): after a focus session is logged, a small card asks how it went. Press a face (Rough, Okay or Good) and write a few words; your keyboard's dictation works in the box. The note is saved on that session's line; **Ctrl+Enter** (**⌘ Enter** on a Mac or iPad) in the box saves it too, and plain Enter makes a new line. Needs a log folder. The card shows nothing during a focus, and stays until the next focus starts. A focus under a minute isn't logged, so it gets no card, but it still closes the last one. The command **Add a note to the last session** brings the card back, on a phone too. While a task is linked, a quiet **Last time** line under the task button shows that task's newest note from the last 30 days (its face in a small round chip, and the words), so you see how it went before (turn it off with **Show “Last time” under the task**). The card and this line take turns in the same place, folding and unfolding gently (at once with reduced motion on). See [Log format](#log-format).
+- **Focus note** (opt-in): after a focus session is logged, a small card asks how it went. Press a face (Rough, Okay or Good) and write a few words; your keyboard's dictation works in the box. The note is saved on that session's line; **Ctrl+Enter** (**⌘ Enter** on a Mac or iPad) in the box saves it too, and plain Enter makes a new line. Needs a log folder. You can also write it **during** a focus: the box never opens by itself, but the pencil, the command or the status bar menu opens it, and whatever is in it is saved to the session's line when the focus ends. After a focus the card stays until the next focus starts. A focus under a minute isn't logged, so it gets no card, but it still closes the last one. The command **Add a focus note** brings the card back, on a phone too. While a task is linked, a quiet **Last time** line under the task button shows that task's newest note from the last 30 days (its face in a small round chip, and the words), so you see how it went before (turn it off with **Show “Last time” under the task**). The card and this line take turns in the same place, folding and unfolding gently (at once with reduced motion on). See [Log format](#log-format).
 - **Add a session** you did away from the timer, and **review sessions** day by day: a calendar of your logged days, each session's note, and a way to edit a session's times, task, kind or status, add or change its focus note, or delete it, without editing the line by hand.
 - **Open today's log** from the command palette, the status bar's menu or the settings. On a phone, tap today's total in the timer panel.
 - **Day starts at** (midnight to 6:00), for night owls: a session that starts before that hour goes into the day before's file.
@@ -121,7 +121,7 @@ On Obsidian 1.13 and later, the settings open on a list of pages, each showing i
 | **Sounds and notifications** (**Sounds** on phones and tablets) | **Timer sounds** and **Music sound**, to mute either. For the end of focus and of a break: which sound, whether it plays when time is up, whether the next session starts by itself, and a line saying what will happen. Notifications. |
 | **Music**                                                       | Three links and their names, show music player, loop, resume where you left off.                                                                                                                                                        |
 | **Daily log**                                                   | Log folder, day starts at, task switch, ask about long sessions, this device's name. Buttons: Open today's log, Check log, Convert old log lines, Refresh task names, Export sessions.                                                  |
-| **Focus note**                                                  | **Offer a focus note**, **Show “Last time” under the task**, and a button that opens the card for the last session.                                                                                                                     |
+| **Focus note**                                                  | **Offer a focus note**, **Show “Last time” under the task**, and a button that opens the card for the last session (or, during a focus, for that focus).                                                                                |
 | **Log tables**                                                  | See [Log tables](#log-tables).                                                                                                                                                                                                          |
 | **Tasks**                                                       | Where to find tasks, tasks folder, show task picker, how many days ahead; the 🍅 count, the ⏱️ focus time and their tools.                                                                                                              |
 
@@ -205,7 +205,13 @@ With **Offer a focus note** on (Settings → Focus note), saving the card adds `
 - A line that has no `Note` has no note. Nothing is filled in for older lines.
 - Dataview reads the words as the type they look like. A note that is exactly `7` is a number, `2026-11-03` a date, `45 min` a duration, `true` a yes/no, and `1, 2` a list, and `"quoted"` loses its quotes; a note that is just `null` stays the word. The Log tables column shows each as Dataview prints it. The read API and Export give the words as written.
 - In the timer panel the card has a **✕**. It closes the card and keeps your words. A small row then shows the task's **Last time** note (or **Focus notes**), with a pencil that opens the card again for the last session and a list button that opens **Review sessions**. The card in the window has no ✕.
-- Words you haven't saved stay on this device. **Add a note to the last session** (the command, or the status bar menu) opens the card in a window for the session you just logged on this device, or the newest focus line in today's and yesterday's files.
+- Words you haven't saved stay on this device. **Add a focus note** (the command, or the status bar menu) opens the card in a window for the session you just logged on this device, or the newest focus line in today's and yesterday's files.
+- **During a focus** (running or paused) the same pencil, command and menu entry (named **Note for this focus** in the menu) open the box for the focus that is running. It never opens by itself, and nothing is said or moved at the moment time is up. The card is the same, faces included.
+  - Your words are kept on this device as you type. **Save** only marks them as kept (the card says "Kept for the end"). You don't need it: **when the focus ends, whatever is in the box is written to that session's line, Saved or not.** An empty box writes nothing. The card then opens as after any focus, showing the note as saved.
+  - If the line is still queued, the card says "Waiting for its line", and the note is written when it lands.
+  - A focus that writes no line (under a minute, or Reset) carries its words into the next focus.
+  - If Obsidian closes in the middle of a focus, **Log it** in the recovery dialog also writes the kept note onto the recovered line. A focus whose line is already in the log isn't offered again.
+- Words left unsaved for the last session, with the card open or closed with ✕, are written to its line, quietly, when the next focus starts. There is no "isn't saved yet" notice.
 
 ### Privacy
 
@@ -339,7 +345,7 @@ if (pomo && date) {
 - `Open today's log` — never creates an empty file.
 - `Check log` / `Convert old log lines` — Check changes nothing; Convert asks first, with exact counts.
 - `Add a session` / `Review sessions` (this was `Fix a logged session` before 0.7.3; the same command, so hotkeys still work)
-- `Add a note to the last session` — only while **Offer a focus note** is on. Works with the timer panel closed.
+- `Add a focus note` — only while **Offer a focus note** is on. Works with the timer panel closed. During a focus it opens that focus's note.
 - `Export sessions`
 - `Refresh log task names by ID`
 - `Show in status bar` / `Hide from status bar`
@@ -360,7 +366,7 @@ if (pomo && date) {
 - **Old log lines notice**: once (after an update, a new install or a reinstall, as soon as the log folder holds a log file), reads the log files to see whether any old lines remain. It writes nothing.
 - **Log tables**: read only the plugin's settings and your folder names, and write nothing; the code goes to the clipboard.
 - **Export sessions**: reads the days you ask for and creates one new file (and its folder, if needed).
-- **Kept on this device only**, never synced: the session in progress, log lines not yet written, a goal change not yet written, this device's name, and the focus note card's last session and unsaved words.
+- **Kept on this device only**, never synced: the session in progress, log lines not yet written, a goal change not yet written, this device's name, and the focus note card's last session, unsaved words, and the words kept for a running focus.
 - **Sounds**: the sound picker lists the vault's audio files. The file you choose is read when you pick it, when Obsidian starts, and again when it changes.
 - **🍅 count tools**: scan every note, only when you press them.
 

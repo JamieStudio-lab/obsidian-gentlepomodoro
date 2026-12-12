@@ -13,12 +13,18 @@ import {
   LogManager,
 } from "../logManager";
 import { convertLogContent, scanLogAnomalies } from "../logConvert";
-import { UNWRITTEN_LINES_KEY, UNWRITTEN_LINE_NOTICE, readUnwrittenLines } from "../sessionRecovery";
+import {
+  UNFINISHED_SESSIONS_KEY,
+  UNWRITTEN_LINES_KEY,
+  UNWRITTEN_LINE_NOTICE,
+  readUnwrittenLines,
+  type RecoveryAnswer,
+} from "../sessionRecovery";
 import { DEVICE_NAME_KEY, saveDeviceName } from "../deviceStorage";
 import { memoryStorage } from "./memoryStorage";
 import { formatLogLine, parseFocusTotalSeconds, parseLogLine, type SessionLog } from "../logLine";
 import type GentlePomoPlugin from "../main";
-import type { FocusNoteTarget } from "../focusNote";
+import { FocusNoteStore, type FocusNoteHooks, type FocusNoteTarget } from "../focusNote";
 import type { MomentLike } from "../momentTypes";
 import { fakeVault, linkCache, type FakeVault } from "./fakeVault";
 import { ZERO_SESSION_ID, offsetAt, zeroSessionIds } from "./logTail";
@@ -2212,12 +2218,45 @@ describe("LogManager — the focus note's write path (0.7.1)", () => {
     const lm = new LogManager(plugin, { storage, plannedMs: () => null });
     const ended: FocusNoteTarget[] = [];
     const started = vi.fn();
+    const closed: string[] = [];
+    const recovered: FocusNoteTarget[] = [];
+    const linesWritten: string[][] = [];
+    // Every hook, in the order it was heard: "started <id>", "ended <id>",
+    // "closed <id>", "recovered <id>", "written <ids>" (0.7.5).
+    const heard: string[] = [];
     lm.setFocusNoteHooks({
-      ended: (target) => ended.push(target),
-      focusStarted: started,
+      ended: (target) => {
+        heard.push(`ended ${target.sessionId}`);
+        ended.push(target);
+      },
+      focusStarted: (open) => {
+        heard.push(`started ${open.sessionId}`);
+        started(open);
+      },
+      focusClosed: (sessionId) => {
+        heard.push(`closed ${sessionId}`);
+        closed.push(sessionId);
+      },
+      recovered: (target) => {
+        heard.push(`recovered ${target.sessionId}`);
+        recovered.push(target);
+      },
+      linesWritten: (ids) => {
+        heard.push(`written ${ids.join(",")}`);
+        linesWritten.push([...ids]);
+      },
     });
-    return { vault, plugin, storage, lm, ended, started };
+    return { vault, plugin, storage, lm, ended, started, closed, recovered, linesWritten, heard };
   }
+  /** Every hook as a no-op, `overrides` aside. */
+  const hooks = (overrides: Partial<FocusNoteHooks> = {}): FocusNoteHooks => ({
+    ended: vi.fn(),
+    focusStarted: vi.fn(),
+    focusClosed: vi.fn(),
+    recovered: vi.fn(),
+    linesWritten: vi.fn(),
+    ...overrides,
+  });
   async function focus(
     lm: LogManager,
     from: [number, number],
@@ -2329,37 +2368,58 @@ describe("LogManager — the focus note's write path (0.7.1)", () => {
       expect(none.ended[0].sessionId).toMatch(/^s[0-9a-z]{9}$/);
     });
 
-    it("tells it nothing for a break, a session under a minute or a Reset", async () => {
-      const { lm, ended } = noted();
+    it("tells it no end for a break, a session under a minute or a Reset — the last two close (0.7.5)", async () => {
+      // 0.7.1 told the store nothing for any of the three. 0.7.5 says a focus
+      // under a minute and a Reset write no line (focusClosed), so the words
+      // kept for them may go on with the next focus; a break says nothing.
+      const { lm, ended, closed, started } = noted();
       at(9, 0);
       lm.startSession("break", "No Task", 5, undefined, undefined, "short");
       at(9, 5);
       await lm.endSession("finished");
+      expect(closed).toEqual([]);
       expect(await focus(lm, [9, 10], [9, 10, 30])).toBe(false);
       at(9, 20);
       lm.startSession("focus", "No Task", 25);
       at(9, 30);
       lm.discardSession();
       expect(ended).toEqual([]);
+      const ids = started.mock.calls.map((c) => (c as [{ sessionId: string }])[0].sessionId);
+      expect(closed).toEqual(ids);
     });
 
-    it("tells it nothing for a recovered session (Stop, Skip and time-up only)", async () => {
+    it("tells it no end for a recovered session, but that it was recovered (0.7.5)", async () => {
+      // 0.7.1: nothing at all (Stop, Skip and time-up only). 0.7.5: `recovered`,
+      // with the line "Log it" wrote, so a note kept for it goes there.
       const first = noted();
       at(9, 0);
       first.lm.startSession("focus", "No Task", 25);
+      const id = (first.started.mock.calls[0] as [{ sessionId: string }])[0].sessionId;
       at(9, 30);
       first.lm.heartbeat();
       at(10, 0);
       const after = new LogManager(first.plugin, { storage: first.storage, plannedMs: () => null });
-      const ended = vi.fn();
-      after.setFocusNoteHooks({ ended, focusStarted: vi.fn() });
+      const told = hooks();
+      after.setFocusNoteHooks(told);
       await after.offerUnfinishedSessions(() => Promise.resolve("log"));
       expect(first.vault.contents[LOG]).toContain("🍅 Focus");
-      expect(ended).not.toHaveBeenCalled();
+      expect(told.ended).not.toHaveBeenCalled();
+      expect(told.focusClosed).not.toHaveBeenCalled();
+      expect(told.recovered).toHaveBeenCalledTimes(1);
+      expect(told.recovered).toHaveBeenCalledWith({
+        sessionId: id,
+        path: LOG,
+        logged: "file",
+        startMs: ms(9, 0),
+        endMs: ms(9, 30),
+        taskName: "No Task",
+        taskPath: undefined,
+      });
+      expect(sessionOf(first.vault)).toBe(id);
     });
 
     it("tells it nothing of an end whose write was still running at unload", async () => {
-      const { vault, lm, ended } = noted();
+      const { vault, lm, ended, closed } = noted();
       // The write waits here until the test lets it land.
       const gate: { land: (() => void) | null } = { land: null };
       const process = vault.process.bind(vault);
@@ -2383,29 +2443,67 @@ describe("LogManager — the focus note's write path (0.7.1)", () => {
       expect(await ending).toBe(true);
       expect(vault.contents[LOG]).toContain("🍅 Focus");
       expect(ended).toEqual([]);
+      // Nor that it closed: its line is there, and the reloaded plugin's
+      // startup look settles its note (0.7.5).
+      expect(closed).toEqual([]);
     });
 
-    it("never lets a hook that throws break an end", async () => {
-      const { vault, lm } = noted();
+    it("never lets a hook that throws break an end, a discard, a retry or a recovery", async () => {
+      const { vault, lm, storage, plugin } = noted();
+      const card = () => {
+        throw new Error("card");
+      };
       lm.setFocusNoteHooks({
-        ended: () => {
-          throw new Error("card");
-        },
-        focusStarted: () => {
-          throw new Error("card");
-        },
+        ended: card,
+        focusStarted: card,
+        focusClosed: card,
+        recovered: card,
+        linesWritten: card,
       });
       vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
       expect(await focus(lm, [9, 0], [9, 25])).toBe(true);
       expect(sessionOf(vault)).toBeDefined();
+      // Under a minute and a Reset: closed, and the session is gone all the same.
+      expect(await focus(lm, [9, 30], [9, 30, 30])).toBe(false);
+      at(9, 40);
+      lm.startSession("focus", "No Task", 25);
+      lm.discardSession();
+      expect(lm.openSessionDay()).toBeNull();
+      // A retried line: written, and taken off the queue.
+      const process = vi.spyOn(vault, "process").mockRejectedValueOnce(new Error("locked"));
+      await focus(lm, [10, 0], [10, 25]);
+      process.mockRestore();
+      expect(await lm.retryUnwrittenLines()).toBe(1);
+      expect(storage.load(UNWRITTEN_LINES_KEY)).toBeNull();
+      // A recovered focus: written and forgotten.
+      at(11, 0);
+      lm.startSession("focus", "No Task", 25);
+      at(11, 30);
+      lm.heartbeat();
+      const after = new LogManager(plugin, { storage, plannedMs: () => null });
+      after.setFocusNoteHooks(hooks({ recovered: card }));
+      await after.offerUnfinishedSessions(() => Promise.resolve("log"));
+      expect(after.unfinishedSessions()).toEqual([]);
+      expect(vault.contents[LOG].split("\n").filter(Boolean)).toHaveLength(3);
     });
 
     it("hears nothing once its hooks are taken back", async () => {
-      const { lm, ended, started } = noted();
+      const { lm, vault, ended, started, closed, linesWritten } = noted();
       lm.setFocusNoteHooks(null);
       await focus(lm, [9, 0], [9, 25]);
+      expect(await focus(lm, [9, 30], [9, 30, 30])).toBe(false);
+      lm.startSession("focus", "No Task", 25);
+      lm.discardSession();
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const process = vi.spyOn(vault, "process").mockRejectedValueOnce(new Error("locked"));
+      await focus(lm, [10, 0], [10, 25]);
+      process.mockRestore();
+      await lm.retryUnwrittenLines();
       expect(ended).toEqual([]);
       expect(started).not.toHaveBeenCalled();
+      expect(closed).toEqual([]);
+      expect(linesWritten).toEqual([]);
     });
 
     it("says a focus opened on a fresh start and after a Reset, never on a resume or a break", () => {
@@ -2429,6 +2527,573 @@ describe("LogManager — the focus note's write path (0.7.1)", () => {
       lm.discardSession();
       lm.startSession("break", "No Task", 5, undefined, undefined, "short", "auto");
       expect(started).toHaveBeenCalledTimes(3);
+    });
+
+    it("leaves the running box alone across a pause and a resume (0.7.5)", () => {
+      // A real store on the manager's hooks: a resume that told the store a
+      // focus opened would park the words and empty the box.
+      const { lm, storage } = noted();
+      const store = new FocusNoteStore({
+        storage,
+        enabled: () => true,
+        write: () => Promise.resolve("saved"),
+        notice: () => undefined,
+        now: () => ms(9, 0),
+      });
+      lm.setFocusNoteHooks({
+        ended: (target) => store.ended(target),
+        focusStarted: (open) => store.focusStarted(open),
+        focusClosed: (sessionId) => store.focusClosed(sessionId),
+        recovered: (target) => store.recovered(target),
+        linesWritten: (ids) => store.linesWritten(ids),
+      });
+      at(9, 0);
+      lm.startSession("focus", "No Task", 25);
+      const running = store.running;
+      expect(running).not.toBeNull();
+      store.setDraft(null, "while paused");
+      lm.pauseSession();
+      store.setDraft(null, "while paused, still");
+      at(9, 5);
+      lm.startSession("focus", "No Task", 25);
+      expect(store.running).toEqual(running);
+      expect(store.draft).toEqual({ face: null, text: "while paused, still" });
+    });
+
+    it("tells the store the open focus: its Session ID, its start and whether it logs (0.7.5)", async () => {
+      const { lm, plugin, started, ended } = noted();
+      at(9, 0);
+      lm.startSession("focus", "No Task", 25);
+      expect(started).toHaveBeenLastCalledWith({
+        sessionId: expect.stringMatching(/^s[0-9a-z]{9}$/) as unknown,
+        startMs: new Date(2026, 9, 2, 9, 0, 0).getTime(),
+        logs: true,
+      });
+      const first = (started.mock.calls[0] as [{ sessionId: string }])[0].sessionId;
+      // The ID it was given is the one its line carries.
+      at(9, 25);
+      await lm.endSession("finished");
+      expect(ended[0].sessionId).toBe(first);
+      // A Reset opens a new focus under a new ID.
+      at(9, 30);
+      lm.startSession("focus", "No Task", 25);
+      lm.discardSession();
+      lm.startSession("focus", "No Task", 25, undefined, undefined, null, "reset");
+      const ids = started.mock.calls.map((c) => (c as [{ sessionId: string }])[0].sessionId);
+      expect(new Set(ids).size).toBe(3);
+      // No folder: it still opens, and says it writes no line.
+      lm.discardSession();
+      plugin.settings.logFolderPath = "";
+      lm.startSession("focus", "No Task", 25);
+      expect(started).toHaveBeenLastCalledWith(expect.objectContaining({ logs: false }));
+    });
+
+    /** The Session ID of the nth focus opened. */
+    const opened = (started: ReturnType<typeof vi.fn>, n: number) =>
+      (started.mock.calls[n] as [{ sessionId: string }])[0].sessionId;
+
+    it("closes a focus that writes no line exactly once — discard, under a minute, an end that throws (0.7.5)", async () => {
+      const { lm, plugin, heard, started } = noted();
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      await focus(lm, [9, 0], [9, 25]); // counted: ended, never closed
+      lm.discardSession(); // nothing open: nothing to close
+      expect(await focus(lm, [9, 30], [9, 30, 30])).toBe(false);
+      at(9, 40);
+      lm.startSession("focus", "No Task", 25);
+      lm.discardSession();
+      lm.discardSession(); // twice: the second has nothing open
+      // A break says nothing, ended, discarded or under a minute.
+      lm.startSession("break", "No Task", 5, undefined, undefined, "short");
+      at(9, 45);
+      await lm.endSession("finished");
+      lm.startSession("break", "No Task", 5, undefined, undefined, "short");
+      lm.discardSession();
+      lm.startSession("break", "No Task", 5, undefined, undefined, "short");
+      expect(await lm.endSession("finished")).toBe(false);
+      // An end that throws after its line: no `ended` reached, so closed.
+      (plugin as unknown as { invalidateFocusTotalCache: () => void }).invalidateFocusTotalCache =
+        () => {
+          throw new Error("boom");
+        };
+      at(10, 0);
+      lm.startSession("focus", "No Task", 25);
+      at(10, 25);
+      await expect(lm.endSession("finished")).rejects.toThrow("boom");
+      expect(heard).toEqual([
+        `started ${opened(started, 0)}`,
+        `ended ${opened(started, 0)}`,
+        `started ${opened(started, 1)}`,
+        `closed ${opened(started, 1)}`,
+        `started ${opened(started, 2)}`,
+        `closed ${opened(started, 2)}`,
+        `started ${opened(started, 3)}`,
+        `closed ${opened(started, 3)}`,
+      ]);
+    });
+
+    it("closes a stray focus a break's start throws away", () => {
+      // startSession's cross-mode discard and the engine's guards go through
+      // discardSession: the focus thrown away writes no line.
+      const { lm, heard, started } = noted();
+      at(9, 0);
+      lm.startSession("focus", "No Task", 25);
+      lm.startSession("break", "No Task", 5, undefined, undefined, "short");
+      expect(heard).toEqual([`started ${opened(started, 0)}`, `closed ${opened(started, 0)}`]);
+    });
+
+    it("tells one end, not a close, for a focus thrown away while its line is written", async () => {
+      // A start across modes during the end's write discards the session the
+      // end is still writing: its end tells the store, the discard does not —
+      // else a session would be both closed and ended.
+      const { vault, lm, heard, started } = noted();
+      const gate: { land: (() => void) | null } = { land: null };
+      const process = vault.process.bind(vault);
+      vi.spyOn(vault, "process").mockImplementationOnce(
+        (file, fn) =>
+          new Promise((resolveProcess) => {
+            gate.land = () => {
+              void process(file, fn).then(resolveProcess);
+            };
+          })
+      );
+      at(9, 0);
+      lm.startSession("focus", "No Task", 25);
+      at(9, 25);
+      const ending = lm.endSession("finished");
+      await vi.waitFor(() => {
+        expect(gate.land).not.toBeNull();
+      });
+      lm.startSession("break", "No Task", 5, undefined, undefined, "short");
+      gate.land?.();
+      expect(await ending).toBe(true);
+      expect(heard).toEqual([`started ${opened(started, 0)}`, `ended ${opened(started, 0)}`]);
+      // The break it opened is still open, and a focus after it closes as ever.
+      expect(lm.openSessionDay()).toBe("2026-10-02");
+      lm.discardSession();
+      lm.startSession("focus", "No Task", 25);
+      lm.discardSession();
+      expect(heard.at(-1)).toBe(`closed ${opened(started, 1)}`);
+    });
+
+    it("closes a focus whose end threw though another focus opened meanwhile", async () => {
+      // The close names the session being ended, whatever is open now: the
+      // guard on currentSession is for closing it, not for the hook (0.7.5).
+      const { vault, plugin, lm, heard, started } = noted();
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const gate: { land: (() => void) | null } = { land: null };
+      const process = vault.process.bind(vault);
+      vi.spyOn(vault, "process").mockImplementationOnce(
+        (file, fn) =>
+          new Promise((resolveProcess) => {
+            gate.land = () => {
+              void process(file, fn).then(resolveProcess);
+            };
+          })
+      );
+      (plugin as unknown as { invalidateFocusTotalCache: () => void }).invalidateFocusTotalCache =
+        () => {
+          throw new Error("boom");
+        };
+      at(9, 0);
+      lm.startSession("focus", "No Task", 25);
+      at(9, 25);
+      const ending = lm.endSession("finished");
+      await vi.waitFor(() => {
+        expect(gate.land).not.toBeNull();
+      });
+      // A break thrown away for a new focus: the end's own session is gone.
+      lm.startSession("break", "No Task", 5, undefined, undefined, "short");
+      lm.startSession("focus", "No Task", 25);
+      gate.land?.();
+      await expect(ending).rejects.toThrow("boom");
+      expect(heard).toEqual([
+        `started ${opened(started, 0)}`,
+        `started ${opened(started, 1)}`,
+        `closed ${opened(started, 0)}`,
+      ]);
+    });
+
+    it("closes nothing once disposed: the reloaded plugin's store is another", async () => {
+      const { lm, closed } = noted();
+      at(9, 0);
+      lm.startSession("focus", "No Task", 25);
+      lm.dispose();
+      lm.discardSession();
+      at(9, 0, 30);
+      expect(await lm.endSession("finished")).toBe(false);
+      expect(closed).toEqual([]);
+    });
+
+    it("says which focus sessions the retry wrote, by Session ID, rests left out (0.7.5)", async () => {
+      const { vault, storage, lm, ended, linesWritten, plugin } = noted();
+      plugin.settings.taskSwitchLogging = "split";
+      const process = vi.spyOn(vault, "process").mockRejectedValue(new Error("locked"));
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      // A split focus (two lines, one ID), a break, another focus: all queued.
+      at(9, 0);
+      lm.startSession("focus", "A", 25, "Projects/A.md");
+      at(9, 10);
+      lm.updateTask("B", "Projects/B.md");
+      at(9, 25);
+      await lm.endSession("finished");
+      lm.startSession("break", "No Task", 5, undefined, undefined, "short");
+      at(9, 30);
+      await lm.endSession("finished");
+      await focus(lm, [9, 30], [9, 55]);
+      expect(ended.map((t) => t.logged)).toEqual(["queued", "queued"]);
+      // A retry that still fails says nothing.
+      await lm.retryUnwrittenLines();
+      expect(linesWritten).toEqual([]);
+      const queued = readUnwrittenLines(storage.load(UNWRITTEN_LINES_KEY));
+      expect(queued.flatMap((entry) => entry.lines)).toHaveLength(4);
+
+      process.mockRestore();
+      expect(await lm.retryUnwrittenLines()).toBe(4);
+      expect(linesWritten).toEqual([[ended[0].sessionId, ended[1].sessionId]]);
+      // The lines went in exactly as they were queued: the queue is not edited.
+      expect(vault.contents[LOG].split("\n").filter(Boolean)).toEqual(
+        queued.flatMap((entry) => entry.lines)
+      );
+      expect(storage.load(UNWRITTEN_LINES_KEY)).toBeNull();
+      // Nothing left to write: nothing said.
+      await lm.retryUnwrittenLines();
+      expect(linesWritten).toHaveLength(1);
+    });
+
+    it("leaves out a queued focus line whose Session is no Session ID", async () => {
+      const { vault, storage, lm, ended, plugin } = noted();
+      const process = vi.spyOn(vault, "process").mockRejectedValue(new Error("locked"));
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      await focus(lm, [9, 0], [9, 25]);
+      process.mockRestore();
+      // A made-up line beside it, its Session hand-edited into no ID.
+      const [entry] = readUnwrittenLines(storage.load(UNWRITTEN_LINES_KEY));
+      const bad = entry.lines[0]
+        .replace(/\[Session:: [^\]]*\]/, "[Session:: not-an-id]")
+        .replace("09:00:00", "09:01:00");
+      expect(parseLogLine(bad)?.values.get("Session")).toBe("not-an-id");
+      storage.save(UNWRITTEN_LINES_KEY, [{ ...entry, lines: [...entry.lines, bad] }]);
+      const again = new LogManager(plugin, { storage, plannedMs: () => null });
+      const written: string[][] = [];
+      again.setFocusNoteHooks(hooks({ linesWritten: (ids) => written.push([...ids]) }));
+      expect(await again.retryUnwrittenLines()).toBe(2);
+      expect(written).toEqual([[ended[0].sessionId]]);
+    });
+
+    it("says nothing of a retry that wrote only rests, or ran after unload", async () => {
+      const { vault, lm, linesWritten } = noted();
+      const process = vi.spyOn(vault, "process").mockRejectedValue(new Error("locked"));
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      at(9, 0);
+      lm.startSession("break", "No Task", 5, undefined, undefined, "short");
+      at(9, 5);
+      await lm.endSession("finished");
+      process.mockRestore();
+      expect(await lm.retryUnwrittenLines()).toBe(1);
+      expect(linesWritten).toEqual([]);
+
+      const gone = noted();
+      vi.spyOn(gone.vault, "process").mockRejectedValueOnce(new Error("locked"));
+      await focus(gone.lm, [10, 0], [10, 25]);
+      gone.lm.dispose();
+      await gone.lm.retryUnwrittenLines();
+      expect(gone.linesWritten).toEqual([]);
+    });
+
+    describe("a recovered focus (0.7.5)", () => {
+      /** A focus an earlier run left open from 09:00, seen at 09:30, and the manager after it. */
+      function reloaded() {
+        const first = noted();
+        at(9, 0);
+        first.lm.startSession("focus", "No Task", 25);
+        const id = opened(first.started, 0);
+        at(9, 30);
+        first.lm.heartbeat();
+        at(10, 0);
+        const after = new LogManager(first.plugin, {
+          storage: first.storage,
+          plannedMs: () => null,
+        });
+        const told = hooks();
+        after.setFocusNoteHooks(told);
+        return { ...first, id, after, told };
+      }
+
+      it("Log it: recovered, with the line it wrote", async () => {
+        const { after, told, id, vault } = reloaded();
+        await after.offerUnfinishedSessions(() => Promise.resolve("log"));
+        expect(told.recovered).toHaveBeenCalledTimes(1);
+        expect(told.recovered).toHaveBeenCalledWith(
+          expect.objectContaining({ sessionId: id, path: LOG, logged: "file", endMs: ms(9, 30) })
+        );
+        expect(told.focusClosed).not.toHaveBeenCalled();
+        expect(sessionOf(vault)).toBe(id);
+      });
+
+      it("Log up to planned end: recovered, ended at the planned end", async () => {
+        const { after, told, id } = reloaded();
+        await after.logUnfinished(after.unfinishedSessions()[0], {
+          endAt: ms(9, 25),
+          overtimeSeconds: 0,
+        });
+        expect(told.recovered).toHaveBeenCalledWith(
+          expect.objectContaining({ sessionId: id, startMs: ms(9, 0), endMs: ms(9, 25) })
+        );
+      });
+
+      it("a line that waits to be retried: recovered as queued", async () => {
+        const { after, told, vault } = reloaded();
+        vi.spyOn(vault, "process").mockRejectedValue(new Error("locked"));
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        await after.offerUnfinishedSessions(() => Promise.resolve("log"));
+        expect(told.recovered).toHaveBeenCalledWith(
+          expect.objectContaining({ path: LOG, logged: "queued" })
+        );
+      });
+
+      it("Discard: closed — it will write no line; Later: nothing, it may still be logged", async () => {
+        const later = reloaded();
+        await later.after.offerUnfinishedSessions(() => Promise.resolve("later"));
+        expect(later.told.focusClosed).not.toHaveBeenCalled();
+        expect(later.told.recovered).not.toHaveBeenCalled();
+        expect(later.after.unfinishedSessions()).toHaveLength(1);
+
+        const discard = reloaded();
+        await discard.after.offerUnfinishedSessions(() => Promise.resolve("discard"));
+        expect(discard.told.focusClosed).toHaveBeenCalledTimes(1);
+        expect(discard.told.focusClosed).toHaveBeenCalledWith(discard.id);
+        expect(discard.told.recovered).not.toHaveBeenCalled();
+        expect(discard.vault.contents[LOG]).toBe("");
+      });
+
+      it("under a minute: closed, no line, not recovered", async () => {
+        const { after, told, id, vault } = reloaded();
+        await after.logUnfinished(after.unfinishedSessions()[0], {
+          endAt: ms(9, 0) + 30_000,
+          overtimeSeconds: 0,
+        });
+        expect(vault.contents[LOG]).toBe("");
+        expect(told.focusClosed).toHaveBeenCalledWith(id);
+        expect(told.recovered).not.toHaveBeenCalled();
+        expect(after.unfinishedSessions()).toEqual([]);
+      });
+
+      it("names the recovered line's task path, as endSession does", async () => {
+        const first = noted();
+        at(9, 0);
+        first.lm.startSession("focus", "Write docs", 25, "Projects/A.md");
+        at(9, 30);
+        first.lm.heartbeat();
+        at(10, 0);
+        const after = new LogManager(first.plugin, {
+          storage: first.storage,
+          plannedMs: () => null,
+        });
+        const told = hooks();
+        after.setFocusNoteHooks(told);
+        await after.offerUnfinishedSessions(() => Promise.resolve("log"));
+        expect(told.recovered).toHaveBeenCalledWith(
+          expect.objectContaining({ taskName: "Write docs", taskPath: "Projects/A.md" })
+        );
+      });
+
+      it("a recovered break with a Session ID, logged or under a minute: told nothing", async () => {
+        // Only a focus has a note: a break's Log it writes its line and says
+        // nothing, and one under a minute closes nothing.
+        const { after, told, storage, vault } = reloaded();
+        const [saved] = after.unfinishedSessions();
+        const rest = { ...saved, mode: "break" as const, breakType: "short" as const };
+        expect(rest.sessionId).toMatch(/^s[0-9a-z]{9}$/);
+        storage.save(UNFINISHED_SESSIONS_KEY, [rest]);
+        const again = new LogManager(after["plugin"], { storage, plannedMs: () => null });
+        again.setFocusNoteHooks(told);
+        await again.offerUnfinishedSessions(() => Promise.resolve("log"));
+        expect(vault.contents[LOG]).toContain("☕ Rest");
+        expect(again.unfinishedSessions()).toEqual([]);
+
+        storage.save(UNFINISHED_SESSIONS_KEY, [rest]);
+        const short = new LogManager(after["plugin"], { storage, plannedMs: () => null });
+        short.setFocusNoteHooks(told);
+        await short.logUnfinished(short.unfinishedSessions()[0], {
+          endAt: ms(9, 0) + 30_000,
+          overtimeSeconds: 0,
+        });
+        expect(told.recovered).not.toHaveBeenCalled();
+        expect(told.focusClosed).not.toHaveBeenCalled();
+      });
+
+      it("the log folder emptied during the write: no line, no hook, forgotten", async () => {
+        // writeLog gives null when the folder is gone by the time it writes
+        // (its retry ran first): nothing was written for a note to go on.
+        const { after, told, plugin, vault } = reloaded();
+        vi.spyOn(after, "retryUnwrittenLines").mockImplementation(() => {
+          plugin.settings.logFolderPath = "";
+          return Promise.resolve(0);
+        });
+        await expect(after.logUnfinished(after.unfinishedSessions()[0])).resolves.toBeUndefined();
+        expect(vault.contents[LOG]).toBe("");
+        expect(told.recovered).not.toHaveBeenCalled();
+        expect(told.focusClosed).not.toHaveBeenCalled();
+        expect(after.unfinishedSessions()).toEqual([]);
+      });
+
+      it("a session saved with no Session ID (0.6.9), and a break: told nothing", async () => {
+        const { after, told, storage } = reloaded();
+        const [saved] = after.unfinishedSessions();
+        const old = { ...saved };
+        delete old.sessionId;
+        delete old.startedBy;
+        delete old.sleeps;
+        const rest = { ...saved, mode: "break" as const, breakType: "short" as const };
+        storage.save(UNFINISHED_SESSIONS_KEY, [old, rest]);
+        const again = new LogManager(after["plugin"], { storage, plannedMs: () => null });
+        again.setFocusNoteHooks(told);
+        const answers: RecoveryAnswer[] = ["log", "discard"];
+        await again.offerUnfinishedSessions(() => Promise.resolve(answers.shift() ?? "later"));
+        expect(answers).toEqual([]);
+        expect(again.unfinishedSessions()).toEqual([]);
+        expect(told.recovered).not.toHaveBeenCalled();
+        expect(told.focusClosed).not.toHaveBeenCalled();
+      });
+
+      it("tells nothing once disposed while the line was written", async () => {
+        const { after, told, vault } = reloaded();
+        const gate: { land: (() => void) | null } = { land: null };
+        const process = vault.process.bind(vault);
+        vi.spyOn(vault, "process").mockImplementationOnce(
+          (file, fn) =>
+            new Promise((resolveProcess) => {
+              gate.land = () => {
+                void process(file, fn).then(resolveProcess);
+              };
+            })
+        );
+        const round = after.offerUnfinishedSessions(() => Promise.resolve("log"));
+        await vi.waitFor(() => {
+          expect(gate.land).not.toBeNull();
+        });
+        after.dispose();
+        gate.land?.();
+        await round;
+        expect(sessionOf(vault)).toBeDefined();
+        expect(told.recovered).not.toHaveBeenCalled();
+        expect(told.focusClosed).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe("finding a focus's line by its Session ID (0.7.5)", () => {
+    it("finds a written line: the last line of a split session, read off it", async () => {
+      const { lm, plugin, ended } = noted();
+      plugin.settings.taskSwitchLogging = "split";
+      at(9, 0);
+      lm.startSession("focus", "A", 25, "Projects/A.md");
+      at(9, 10);
+      lm.updateTask("B", "Projects/B.md");
+      at(9, 25);
+      await lm.endSession("finished");
+      const id = ended[0].sessionId;
+      expect(await lm.findSessionLine(id, ms(9, 0))).toEqual({
+        sessionId: id,
+        path: LOG,
+        logged: "file",
+        startMs: ms(9, 10),
+        endMs: ms(9, 25),
+        taskName: "B",
+      });
+      expect(await lm.hasSessionLine(id, ms(9, 0))).toBe(true);
+    });
+
+    it("finds a line waiting in the queue as queued, and leaves the queue as it is", async () => {
+      const { vault, storage, lm, ended } = noted();
+      vi.spyOn(vault, "process").mockRejectedValue(new Error("locked"));
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      await focus(lm, [9, 0], [9, 25], "Write docs");
+      const queued = storage.load(UNWRITTEN_LINES_KEY);
+      expect(await lm.findSessionLine(ended[0].sessionId, ms(9, 0))).toEqual({
+        sessionId: ended[0].sessionId,
+        path: LOG,
+        logged: "queued",
+        startMs: ms(9, 0),
+        endMs: ms(9, 25),
+        taskName: "Write docs",
+      });
+      expect(await lm.hasSessionLine(ended[0].sessionId, ms(9, 0))).toBe(true);
+      expect(storage.load(UNWRITTEN_LINES_KEY)).toEqual(queued);
+    });
+
+    it("finds no rest line, no other session's line, and no line with no folder", async () => {
+      const { vault, lm, plugin, started, ended } = noted();
+      at(9, 0);
+      lm.startSession("break", "No Task", 5, undefined, undefined, "short");
+      at(9, 5);
+      await lm.endSession("finished");
+      await focus(lm, [9, 10], [9, 35]);
+      // The break's Session ID is in the file, on a rest line.
+      expect(started).toHaveBeenCalledTimes(1);
+      const restId = sessionOf(vault, 0);
+      expect(restId).toMatch(/^s[0-9a-z]{9}$/);
+      expect(await lm.findSessionLine(restId ?? "", ms(9, 0))).toBeNull();
+      expect(await lm.hasSessionLine(restId ?? "", ms(9, 0))).toBe(false);
+      expect(await lm.hasSessionLine("s999999999", ms(9, 10))).toBe(false);
+      expect(await lm.hasSessionLine("not an id", ms(9, 10))).toBe(false);
+      plugin.settings.logFolderPath = "";
+      expect(await lm.hasSessionLine(ended[0].sessionId, ms(9, 10))).toBe(false);
+    });
+
+    it("says a line is there whose times cannot be read, but gives no target for it", async () => {
+      const { vault, lm, ended } = noted();
+      await focus(lm, [9, 0], [9, 25]);
+      vault.contents[LOG] = vault.contents[LOG].replace("2026-10-02 09:00:00", "this morning");
+      expect(await lm.findSessionLine(ended[0].sessionId, ms(9, 0))).toBeNull();
+      expect(await lm.hasSessionLine(ended[0].sessionId, ms(9, 0))).toBe(true);
+    });
+
+    it("looks in the start's day's file, today's and the day before's, on cached reads", async () => {
+      const OLD = "Logs/2026-09-28-gentle-pomodoro-log.md";
+      const YESTERDAY = "Logs/2026-10-01-gentle-pomodoro-log.md";
+      const { vault, lm, ended } = noted({ [OLD]: "", [YESTERDAY]: "", [LOG]: "" });
+      vi.setSystemTime(new Date(2026, 8, 28, 9, 0));
+      lm.startSession("focus", "No Task", 25);
+      vi.setSystemTime(new Date(2026, 8, 28, 9, 25));
+      await lm.endSession("finished");
+      vi.setSystemTime(new Date(2026, 9, 1, 22, 0));
+      lm.startSession("focus", "No Task", 25);
+      vi.setSystemTime(new Date(2026, 9, 1, 22, 25));
+      await lm.endSession("finished");
+      at(9, 0);
+      const cached = vi.spyOn(vault, "cachedRead");
+      const read = vi.spyOn(vault, "read");
+      const old = ended[0];
+      // Its own day's file, by the start it was kept with.
+      expect(await lm.findSessionLine(old.sessionId, old.startMs)).toMatchObject({ path: OLD });
+      // Not by another start, unless it is today's or the day before's.
+      expect(await lm.findSessionLine(old.sessionId, ms(9, 0))).toBeNull();
+      expect(await lm.findSessionLine(ended[1].sessionId, ms(9, 0))).toMatchObject({
+        path: YESTERDAY,
+      });
+      expect(cached).toHaveBeenCalled();
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it("looks in today's file whatever start it is given", async () => {
+      // A start kept on another day (an old save, a clock changed since): the
+      // line is still found in today's file.
+      const { lm, ended } = noted();
+      await focus(lm, [9, 0], [9, 25]);
+      const longAgo = new Date(2026, 8, 20, 9, 0).getTime();
+      expect(await lm.findSessionLine(ended[0].sessionId, longAgo)).toMatchObject({ path: LOG });
+      expect(await lm.hasSessionLine(ended[0].sessionId, longAgo)).toBe(true);
+    });
+
+    it("throws when a file cannot be read: not found is an answer", async () => {
+      const { vault, lm, ended } = noted();
+      await focus(lm, [9, 0], [9, 25]);
+      vi.spyOn(vault, "cachedRead").mockRejectedValue(new Error("timed out"));
+      await expect(lm.findSessionLine(ended[0].sessionId, ms(9, 0))).rejects.toThrow("timed out");
+      await expect(lm.hasSessionLine(ended[0].sessionId, ms(9, 0))).rejects.toThrow("timed out");
     });
   });
 
