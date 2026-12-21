@@ -8,13 +8,13 @@ A calm Pomodoro timer for Obsidian. Instead of a ticking clock, a picture change
 
 ### 🍅 A gentle timer
 
-- **Four themes**:
+- **Five themes**:
   - **Classic**: a day → dusk → night gradient.
   - **Frosted glass**: colour orbs drifting behind a frosted pane.
   - **Frosted glass 2**: the same, drawn as glass with a lit rim.
   - **Pixel city**: a pixel-art city whose windows light up as night falls.
-  <!-- TODO(0.7.6): add "Moon phases" (a pixel-art moon that waxes over a focus and wanes over a break) once it is built, and change "Four themes" to "Five themes". -->
-- A focus session runs from day to night; a break runs back toward day.
+  - **Moon phases**: a pixel-art silver moon that fills as you focus and empties on a break, with timer text that stays readable across the shadow.
+- A focus session runs from day to night; a break runs back toward day. Moon phases stays at night: there the moon tells you.
 - **No ticking countdown.** The time is hidden while a session runs. Hover the timer to see it, or tap it on a phone.
 - **Estimated end time** while a session runs, like `Ends 15:30`.
 - **Long breaks**: a long break after every 4 focus sessions, by default. The count starts again each day.
@@ -407,6 +407,8 @@ CI runs typecheck, lint, format check, tests and build on pushes and pull reques
 - **Bell sounds** — [freesound_community](https://pixabay.com/users/freesound_community-46691455/) via [Pixabay](https://pixabay.com/sound-effects/).
 - **War drum** — [freesound_community](https://pixabay.com/users/freesound_community-46691455/) via [Pixabay](https://pixabay.com/sound-effects/).
 - **Pixel City artwork** — drawn by this repository's own script ([art/pixel-city/](art/pixel-city/)), MIT like the rest of the plugin. Palette: [Endesga 32](https://lospec.com/palette-list/endesga-32) by Endesga.
+- **Moon phases artwork** — drawn by this repository's own script ([art/moon-phases/](art/moon-phases/)), MIT like the rest of the plugin.
+- **Pixelify Sans**, the Moon phases font — Copyright 2021 [The Pixelify Sans Project Authors](https://github.com/eifetx/Pixelify-Sans), [SIL Open Font License 1.1](art/fonts/pixelify-sans/OFL.txt). Shipped as a modified subset.
 
 ## AI disclaimer
 

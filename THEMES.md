@@ -20,33 +20,13 @@ Visual themes for the Gentle Pomodoro timer view. Each theme should preserve the
   between two distant hues passes through a grey nobody chose, where a
   designed in-between plate keeps its saturation.
 
+- **Moon phases** (0.7.6) — pixel art. A silver moon in a night sky inside the usual rounded square. Over a focus it waxes from a crescent about 7 source pixels wide to full, and the stars come out in waves (9 at the start, 34 at the end); over a break it wanes back. The timer text sits **on** the moon in Pixelify Sans and is blended with it, so it reads on both sides of the shadow edge — see [Blended text](#blended-text). 55 indexed 128×128 plates, about 20 KB, cut by [art/moon-phases/render.mjs](art/moon-phases/render.mjs) from the drawing the maintainer approved ([art/moon-phases/README.md](art/moon-phases/README.md)); the dark side moves in 48 [stepped slices](#stepped-slices). It is the exception to [the one appearance rule](#the-one-appearance-rule), and the one theme that hides the day/night badge: the badge sits in the blended container, so its pill and glyph would be inverted with the text, and it sits where the art is boldest and would show a sun over a night sky at the start of a focus. The moon is the indicator. The decisions behind the look (cool silver, a detailed 128px grid, pre-drawn plates) are in [HISTORY.md](HISTORY.md), 0.7.6.
+
 ## Future ideas
 
 Not yet implemented. See [The theme API](#the-theme-api) for what a theme is required to provide and the two steps to register one.
 
-### 1. Moon Phases — Night Sky
-
-A single calm mood: pure night. A central moon waxes from new → full over the focus session, and wanes back during break. Subtle CSS-dot starfield with very slow opacity twinkle.
-
-```
-      ╭───────────────╮
-      │  ·     ·    · │
-      │     ·    ·    │     ← starfield (slow twinkle)
-      │ ·     🌒      │
-      │      MOON     │     ← waxes new→full as focus
-      │ ·    grows    ·│       progresses (reverse on break)
-      │      ·       · │
-      │  ·     · ·    │
-      ╰───────────────╯
-```
-
-- **Palette:** midnight indigo `#0f1b3d` → deep blue `#1e3a5f` → moon-cream `#fffaf0`.
-- **Motion:** moon mask interpolates on `--gp-progress`; starfield twinkle via `@keyframes` with 4-6s opacity loop (disabled under reduced motion).
-- **Shape:** perfect circle (border-radius 50%), not the current squircle.
-- **Vibe:** meditative, single mood, very still.
-- **Implementation notes:** moon is two overlapping circles — a "lit" disc and a moving "shadow" disc that slides across it horizontally as progress advances. SVG mask or two stacked divs both work.
-
-### 2. Tide — Rising Water
+### 1. Tide — Rising Water
 
 A water level rises smoothly from bottom to top over the focus session, falls during break. Two slow sine-wave silhouettes overlap and cross-fade. Color deepens as it fills.
 
@@ -68,7 +48,7 @@ A water level rises smoothly from bottom to top over the focus session, falls du
 - **Vibe:** tactile fill cue, gentle horizon — the only theme with a literal "fill" mechanic, but slow enough to stay gentle.
 - **Implementation notes:** two `<svg>` wave paths stacked with slight horizontal offset, each animated with different durations so they never line up.
 
-### 3. Zen Ripple — Pond
+### 2. Zen Ripple — Pond
 
 A perfect circle with a soft solid center color and 2-3 concentric rings that pulse outward very slowly — like a stone dropped in a still pond. Lots of negative space, minimal motion.
 
@@ -92,7 +72,7 @@ A perfect circle with a soft solid center color and 2-3 concentric rings that pu
 - **Vibe:** meditative, lots of breathing room — least visually busy of all themes.
 - **Implementation notes:** three pseudo-elements (`::before`, `::after`, plus one extra div) with staggered animation-delay produce the ripple cascade. Could also work as three real div children for cleaner control.
 
-### 4. Lantern — Soft Globe
+### 3. Lantern — Soft Globe
 
 A perfect circle with a glowing "ember" core built from layered radial gradients. As time progresses, the core hue shifts warm → cool. Soft halo breathes very slowly. Paper-lantern feel.
 
@@ -137,14 +117,14 @@ Each is read by a shared rule with today's value as a fallback, so a theme that
 declares nothing still renders — but `tests/designTokens.test.ts` requires every
 registered theme's block to declare all fourteen, so a new theme must.
 
-| Token                                                                                                                                                                   | Meaning                                                                                                                                                                                                                                                                                                                                                  |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--gp-font-display`                                                                                                                                                     | The face the four pieces of on-artwork text set in. All four shipped themes point it at `--gp-font-rounded`.                                                                                                                                                                                                                                             |
-| `--gp-ink`, `--gp-ink-dim`, `--gp-ink-soft`, `--gp-ink-faint`, `--gp-ink-badge`, `--gp-ink-shadow-lg`, `--gp-ink-shadow`, `--gp-ink-overtime`, `--gp-ink-overtime-glow` | The nine ink slots: text colour, its dim / soft / faint tiers, the badge, two text shadows, the overtime colour and its glow. Every shipped theme declares its own; all but Frosted Glass 2 chose the same white-on-dark values, and Frosted Glass 2's light mode uses full-white label and end time with plum shadows for legibility on its pale faces. |
-| `--gp-scrim-alpha`                                                                                                                                                      | A dark veil between the artwork and the text, 0 to 1. 0 for the three gradient themes; Pixel City sets 0.1. The lever that makes an arbitrary picture safe for white text.                                                                                                                                                                               |
-| `--gp-shape-base`                                                                                                                                                       | The flat colour behind your artwork.                                                                                                                                                                                                                                                                                                                     |
-| `--gp-shape-radius`                                                                                                                                                     | The square's corner rounding. You may change it. You may **not** remove `overflow: hidden` — the frosted pane's `backdrop-filter` and its iOS pulse workaround are both written against that clipped surface.                                                                                                                                            |
-| `--gp-shadow-rgb`                                                                                                                                                       | Three comma-separated RGB **channels** for the drop shadow — `0, 0, 0`, not a hex. A colour here makes all six shadow declarations invalid at computed-value time and the timer's depth silently disappears.                                                                                                                                             |
+| Token                                                                                                                                                                   | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--gp-font-display`                                                                                                                                                     | The face the four pieces of on-artwork text set in. Four of the five shipped themes point it at `--gp-font-rounded`; Moon phases puts `"GP Pixelify Sans"` in front of it.                                                                                                                                                                                                                                                                                                  |
+| `--gp-ink`, `--gp-ink-dim`, `--gp-ink-soft`, `--gp-ink-faint`, `--gp-ink-badge`, `--gp-ink-shadow-lg`, `--gp-ink-shadow`, `--gp-ink-overtime`, `--gp-ink-overtime-glow` | The nine ink slots: text colour, its dim / soft / faint tiers, the badge, two text shadows, the overtime colour and its glow. Every shipped theme declares its own. Classic, Frosted Glass and Pixel City chose the same white-on-dark values; Frosted Glass 2's light mode uses full-white label and end time with plum shadows for legibility on its pale faces; Moon phases uses opaque white for every ink and no shadow, because its text is [blended](#blended-text). |
+| `--gp-scrim-alpha`                                                                                                                                                      | A dark veil between the artwork and the text, 0 to 1. 0 for the three gradient themes and for Moon phases; Pixel City sets 0.1. The lever that makes an arbitrary picture safe for white text.                                                                                                                                                                                                                                                                              |
+| `--gp-shape-base`                                                                                                                                                       | The flat colour behind your artwork.                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `--gp-shape-radius`                                                                                                                                                     | The square's corner rounding. You may change it. You may **not** remove `overflow: hidden` — the frosted pane's `backdrop-filter` and its iOS pulse workaround are both written against that clipped surface.                                                                                                                                                                                                                                                               |
+| `--gp-shadow-rgb`                                                                                                                                                       | Three comma-separated RGB **channels** for the drop shadow — `0, 0, 0`, not a hex. A colour here makes all six shadow declarations invalid at computed-value time and the timer's depth silently disappears.                                                                                                                                                                                                                                                                |
 
 ### Scoped theme tokens
 
@@ -247,12 +227,99 @@ none`.
   moves between plates ghosts — which is why Pixel City's buildings are one static
   layer and only the sky and the lights change.
 
+#### Stepped slices
+
+The second raster pattern. Pixel City cross-fades whole plates; Moon phases
+moves one hard edge, so its dark side is cut into 48 disjoint slices stacked
+over a fully lit moon. Slice _k_ holds the pixels that light between step
+*k*−1 and step _k_, and switches off at _k_/48:
+
+```css
+opacity: clamp(0, (12 / 48 - var(--gp-progress)) * 10000, 1);
+```
+
+The threshold is written as a fraction, which is exact at a step, where a
+rounded decimal can leave a sliver. The slope is **10000, not Pixel City's
+100**: a slice that fades over 1% of a session is half there for about 15 s of
+every 31 s of a 25-minute focus, which would leave a mid-tone band under the
+text about half the time. At ×10000 it is partial for 0.01% of a session, a
+step in effect. The star waves keep the soft ×100 ramp: they lie in the dark
+sky, where a half-faded star cannot hurt the text.
+
+To re-render (Node only, from the repo root): `node art/moon-phases/render.mjs`.
+With nothing changed, `git status` stays clean. It also writes `rules.css`, the
+53 opacity rules, which is pasted whole into the theme block; a test compares
+the two, and another stacks the plates at all 49 steps and compares every pixel
+with what the drawing code draws.
+
+### Blended text
+
+Moon phases is the one theme whose text crosses a hard light/dark edge, so no
+single ink reads on both sides. The text is white and drawn with
+`mix-blend-mode: difference`: light on the dark side and the sky, dark on the
+lit side, split at the edge, pixel by pixel.
+
+- **The blend goes on `.gp-timer-content` itself.** That element is a stacking
+  context, so it isolates its children: on the clock or the label the same
+  declaration does nothing. Everything inside the container is blended as one
+  group.
+- **Inks are opaque `#ffffff`, both ink shadows `none`, the scrim 0.** Alpha
+  costs contrast on both sides of the edge, a shadow is blended too and smears
+  the inverted text, and a veil pulls the art toward the mid-tones. No ink may
+  read `--text-*`. The total line's shared reveal stops at 0.8 opacity, so this
+  theme raises it to 1.
+- **The text zone.** Under the text every pixel is clearly light (relative
+  luminance ≥ 0.50) or clearly dark (≤ 0.07). The zone is source pixels
+  **x 20–108, y 32–96** (inclusive), measured from the real text in the pixel
+  face; [art/moon-phases/README.md](art/moon-phases/README.md) has the table.
+  It is set in the drawing code, and the plate tests hold it at every step.
+- **Digits.** The face has no tabular figures, so our subset gives the ten
+  digits one width and removes the kerning after them; a ticking clock would
+  otherwise shift sideways.
+
+**Overtime turns the blend off** and writes in plain inks, because it always
+sits at one end of the session, on a single tone, and a red put through
+`difference` comes out cyan on the lit side. After a focus (full moon): text
+`#131a2b`, clock `#960018`, at least 5:1 on every lit tone under the text.
+After a break (dark moon): the theme's white and the usual `#ff6b6b`. The
+overtime clock is also smaller, `clamp(1.6rem, 21cqi, 2.8rem)` against the
+shared `clamp(2rem, 26cqi, 3.5rem)`, so that `+99:59` stays inside the zone.
+
+**Known limits.** The zone is not guaranteed for:
+
+- the 150px compact square, where the small lines do not shrink and the text
+  reaches past the zone at top and bottom;
+- a clock of 100 minutes or more (`120:00`, or overtime past `+99:59`), which
+  reaches the limb and the sky;
+- the `(+1 day)` suffix on the end time. It measured inside at 200px with the
+  pixel face, but the zone was not set for it.
+
+Text past the zone lands on the sky, where it reads, or on the bolder detail
+near the limb, where contrast drops. And after a break, `#ff6b6b` on the
+lightest dark tone (`#333f59`) is 3.79:1: under 4.5, over the 3:1 that large
+text needs. It is the maintainer's choice of red.
+
+**The font.** Pixelify Sans, SIL Open Font License 1.1, no Reserved Font Name
+([OFL.txt](art/fonts/pixelify-sans/OFL.txt)). Cut to U+0020–007E by
+[subset.sh](art/fonts/pixelify-sans/subset.sh), which keeps the variable weight
+(400–700) and the copyright and licence records; it is inlined in `main.js` and
+registered per document with the `FontFace` API under the private family name
+**"GP Pixelify Sans"**, so it cannot collide with an installed copy.
+[moonPhasesFont.ts](moonPhasesFont.ts) is called when the view opens and again
+when the panel changes window, since a pop-out is its own document. Characters
+outside the subset, and a face that fails to load, fall back to the rounded
+stack.
+
 ### The one appearance rule
 
 **At `--gp-progress: 0` it must look like day. At `1` it must look like night.**
 That is the whole shared metaphor, and it is deliberately a sentence rather than
 a mechanism — Classic fades gradients, Frosted Glass mixes colours in `oklab`, a
 pixel theme cross-fades bitmaps. How you get there is yours.
+
+**Moon phases is a deliberate exception.** It is night from start to end,
+darkest at progress 0 and brightest at 1: the phase of the moon carries the
+progress, not the time of day. It is not a licence for the next theme.
 
 ### Adding a theme
 

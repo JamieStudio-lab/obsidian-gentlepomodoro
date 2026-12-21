@@ -6,7 +6,24 @@ Release-by-release design notes for Gentle Pomodoro, newest first. Each paragrap
 
 ## 0.7.6
 
-_TODO(0.7.6): design notes for the Moon phases theme (decisions, traps, what is unverified). Not built yet._
+**0.7.6 adds a fifth theme, `moon-phases` ("Moon phases"): a silver pixel-art moon that waxes over a focus and wanes over a break, with the timer text blended against it.** It is THEMES.md's old future idea 1, built after a four-day brainstorm (the design is `.claude/moon-phases-theme/SPEC.md`; where it differs from the code, the code and this paragraph win). The maintainer's decisions: the text sits **on** the moon and each pixel of it adapts (`mix-blend-mode: difference`, over "always white" and "the whole text fades"); the same rounded square as the other themes; detailed 128×128 pixel art (the coarse 44×44 moon and five other styles were turned down); cool silver, not cream; a starting crescent about 7 source pixels wide; stars that come out gradually; **pre-drawn plates, not a canvas**, so the edge moves in small steps; Pixelify Sans, shipped inside the plugin, for this theme only; the day/night badge hidden; in overtime the blend off and a plain red; the warm cast the blend gives the white text is "fine", so no tint work. It breaks THEMES.md's one appearance rule on purpose (night throughout). No migration, no new setting, no per-tick TypeScript.
+
+**What it is made of.** [art/moon-phases/factory.js](art/moon-phases/factory.js) is the approved drawing, run verbatim by `render.mjs` (Node only, with its own small indexed-PNG writer), which cuts it into a base, six star waves and 48 shadow slices (55 plates, about 20 KB) and prints the 53 opacity rules. `moonPhasesArt.ts` imports them, the view builds one `<img>` each, the CSS block switches them on `--gp-progress`. The font is a WOFF2 subset of the variable file (400–700, under 9 KB), inlined by rollup and registered per document by `moonPhasesFont.ts`. `main.js` grew by about 48 KB.
+
+**Traps found.**
+
+1. **The blend does nothing on the text.** `.gp-timer-content` is a stacking context and isolates its children, so `mix-blend-mode` goes on the container (DESIGN.md entry 21).
+2. **The slices need hard steps.** Pixel City's ×100 ramp would leave a half-faded slice, a mid-tone band under the text, about half the time; the slices use ×10000, the stars keep ×100 (entry 22).
+3. **The overtime clock overflowed the zone.** The `+` makes `+99:59` reach from source x 10 to 118. Widening the zone that far would have taken the bold tones out of most of the moon, so this theme's overtime clock is smaller instead. The zone itself was widened once, from x 24–104, y 34–96 to x 20–108, y 32–96, to the measured running text (442 moon pixels changed at full).
+4. **The font has no tabular figures**, so `tabular-nums` does nothing, and its `1` is both narrower and kerned closer to the digit before it. `tabular.py` equalises the advances in `hmtx`, `HVAR` and `gvar` and removes the kerning after digits; `metrics.json` records the result and the file's SHA-256, since a test cannot read a WOFF2.
+5. **`FontFace` needs the weight range** (`"400 700"`), or the face counts as 400 only and the browser fakes the bold.
+6. **The font call must stand before the early return in `panelChangedWindows`** (entry 24); the guard in `tests/frameWindow.test.ts` was loosened by exactly that one call.
+7. **The generator's bytes must not depend on the machine**: it deflates with `Z_RLE`, which uses no hash, and `.gitattributes` fixes the line endings of the generated text files.
+8. **Tooling.** ESLint's type-aware rules crash on plain JS under `art/`, so `art/**/*.{js,mjs}` is ignored; `factory.js` is in `.prettierignore`; and prettier was checking the build process's own scratch folder until it was ignored too.
+
+**Rules not to undo:** DESIGN.md entries 21–24. Never edit a plate by hand or `factory.js` for tidiness, and paste `rules.css` again after changing a threshold.
+
+**Not verified.** The theme was looked at only on `art/moon-phases/preview.html`, in a Chromium pane and in headless Chrome, never in **the real Obsidian panel**. Not checked: **iPhone and iPad** (WebKit, where the blend could behave differently and the square is sticky), **a pop-out window**, **a retina screen** (2× was only emulated), and **the first paint with the fallback face** before the pixel face is ready. `registerMoonFont` has only run against fakes (the preview page loads the font with `@font-face`), and the touch `.gp-peek` reveal is tested as text. **The reproducibility test has not run on Linux CI**; the plates were rendered on macOS.
 
 ## 0.7.5
 

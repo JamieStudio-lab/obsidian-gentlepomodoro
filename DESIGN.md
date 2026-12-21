@@ -448,8 +448,9 @@ break gradient's navy disappeared on a dark status bar.
 
 ### 10. No test can see any of this render.
 
-Two suites read `styles.css` as text — `designTokens` (tokens, theme independence, focus rings,
-the CSS/TS pairs) and `pixelCityArt` (the plates, their selectors, the build config) — and they can
+Suites such as `designTokens` (tokens, theme independence, focus rings, the CSS/TS pairs),
+`pixelCityArt` and `moonPhasesArt` (the plates, their selectors, the build config) read
+`styles.css` as text, and they can
 tell you a name is wrong, a token is dead, or a rule is missing. None can tell you a colour is
 unreadable or a layout is broken. That verification is a computed-style diff plus a human opening
 Obsidian — and about half the rules here engage on only one platform or in one theme, so a desktop
@@ -784,15 +785,52 @@ the icon buttons and "Add a session" took Obsidian's grey halo.
 - **⋯ is lifted 2px** (`margin-top`), and pulled in further on a break's thin row: at 28px it is
   taller than a line of the task's name.
 
+### 21. Moon phases blends `.gp-timer-content`, not the text.
+
+`.gp-theme-moon-phases .gp-timer-content { mix-blend-mode: difference }` is what turns the white
+text dark on the lit side of the moon. It looks like a rule that belongs on the text, and there it
+does **nothing**: `.gp-timer-content` is a stacking context (`position` + `z-index`), so it isolates
+its children, and they have only the empty container to mix with. On the container, its sibling the
+shape is what it blends against. Everything added inside that container is blended too, which is why
+this theme hides the day/night badge. Overtime sets `normal` again and uses plain inks. The theme's
+inks are opaque white with no shadow: a "softer" alpha or a shadow is blended as well.
+`tests/moonPhasesArt.test.ts` holds which rules carry the blend; no test can see it render.
+
+### 22. A shadow slice's slope is 10000, and that is not a typo for 100.
+
+Moon phases' 48 slices are `clamp(0, (k / 48 - var(--gp-progress)) * 10000, 1)`. Softening it to
+the ×100 every other plate uses (entry 11, and this theme's own stars) makes each slice fade over
+1% of a session, about 15 s of every 31 s of a 25-minute focus, so for half the session a mid-tone
+band lies under the text, where `difference` has no contrast to give. The rules are generated
+(`art/moon-phases/plates/rules.css`, pasted whole), and the slope is pinned as a number.
+
+### 23. `art/moon-phases/factory.js` is never tidied.
+
+It is the drawing the maintainer approved, written in a dense style of its own that prettier and
+ESLint are told to leave alone; `.gitattributes` marks it `-text`. A test pins its SHA-256, so a reformat
+fails. The only sanctioned edit is the text zone (the `zx` / `zy` line): the zone is tied to
+`plates/manifest.json` by a test, and `ZONE` in `render.mjs` only repeats it. Changing it means a
+new hash, a re-render and a before/after for the maintainer.
+
+### 24. The font call stands before the early return in `panelChangedWindows`.
+
+`registerMoonFont(this.containerEl.doc)` in `GentlePomoView.ts` sits above
+`if (this.containerEl.win === this.frameWindow.win) return;`, which reads as a guard the call
+should be behind. That guard is about the music frame's window: with music off it stays the main
+window, so a panel opened in a pop-out and moved to the main window returns there, and the main
+document would never get the face. `tests/moonPhasesFont.test.ts` and `tests/frameWindow.test.ts`
+hold the order.
+
 ## Build
 
 `rollup.config.mjs` is a function of the CLI args so `npm run dev` (`-w`) keeps an inline sourcemap
 and `npm run build` does not. Before 0.6.0 both shared one config and the released `main.js` carried
 it: 1,217,205 of 1,938,425 bytes, 63% of every download.
 
-`@rollup/plugin-url` inlines `**/*.mp3` and, since 0.6.2, `**/*.png` as data URLs with no size
-limit: the audio cues and the Pixel City plates ship inside `main.js` because nothing else
-does. Keep raster art indexed and at source resolution; the plate test budgets it.
+`@rollup/plugin-url` inlines `**/*.mp3`, since 0.6.2 `**/*.png` and since 0.7.6 `**/*.woff2` as
+data URLs with no size limit: the audio cues, both themes' plates and the Moon phases font ship
+inside `main.js` because nothing else does. Keep raster art indexed and at source resolution; the
+plate tests budget it.
 
 `main.js` is gitignored but Obsidian loads it directly — `npm run build` before reloading the
 plugin. Verifying a mixed CSS/TS change without rebuilding produces new-CSS/old-TS state that looks
