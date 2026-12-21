@@ -1,0 +1,57 @@
+{
+  "unitsPerEm": 1000,
+  "digitAdvance": {
+    "400": {
+      "0": 586.0,
+      "1": 586.0,
+      "2": 586.0,
+      "3": 586.0,
+      "4": 586.0,
+      "5": 586.0,
+      "6": 586.0,
+      "7": 586.0,
+      "8": 586.0,
+      "9": 586.0
+    },
+    "500": {
+      "0": 591.667,
+      "1": 591.667,
+      "2": 591.667,
+      "3": 591.667,
+      "4": 591.667,
+      "5": 591.667,
+      "6": 591.667,
+      "7": 591.667,
+      "8": 591.667,
+      "9": 591.667
+    },
+    "600": {
+      "0": 597.333,
+      "1": 597.333,
+      "2": 597.333,
+      "3": 597.333,
+      "4": 597.333,
+      "5": 597.333,
+      "6": 597.333,
+      "7": 597.333,
+      "8": 597.333,
+      "9": 597.333
+    },
+    "700": {
+      "0": 603.0,
+      "1": 603.0,
+      "2": 603.0,
+      "3": 603.0,
+      "4": 603.0,
+      "5": 603.0,
+      "6": 603.0,
+      "7": 603.0,
+      "8": 603.0,
+      "9": 603.0
+    }
+  },
+  "digitsKernedWithWhatFollows": [],
+  "copyright": "Copyright 2021 The Pixelify Sans Project Authors (https://github.com/eifetx/Pixelify-Sans)",
+  "licence": "This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://scripts.sil.org/OFL",
+  "licenceUrl": "https://scripts.sil.org/OFL"
+}

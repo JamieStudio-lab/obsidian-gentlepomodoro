@@ -26,9 +26,9 @@ export function registerMoonFont(
   make: (family: string, source: string) => FontFace = (family, source) =>
     makeFace(doc, family, source)
 ): void {
-  if (registered.has(doc)) return;
-  registered.add(doc);
   try {
+    if (registered.has(doc)) return;
+    registered.add(doc);
     const face = make(MOON_FONT_FAMILY, `url(${pixelifySans})`);
     // Added only once loaded, so the clock is never blank while it waits.
     face

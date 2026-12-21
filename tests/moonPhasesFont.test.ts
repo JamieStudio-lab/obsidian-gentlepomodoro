@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { logger } from "../logger";
 import { MOON_FONT_FAMILY, registerMoonFont } from "../moonPhasesFont";
-import { parseRules, stripComments } from "./cssRules";
+import { namesClass, parseRules, stripComments } from "./cssRules";
 
 /**
  * The Moon Phases theme's pixel face: the file, how it reaches a document, and
@@ -23,6 +23,17 @@ function rule(selector: string): string {
   expect(found.length, `${selector} rules in styles.css`).toBe(1);
   return found[0].body;
 }
+
+interface Metrics {
+  digitAdvance: Record<string, Record<string, number>>;
+  digitsKernedWithWhatFollows: string[];
+  copyright: string;
+  licence: string;
+  licenceUrl: string;
+}
+/** Written by the font's build script, from the file it built. */
+const metrics = (): Metrics =>
+  JSON.parse(readFileSync(resolve(fontDir, "metrics.json"), "utf8")) as Metrics;
 
 type FakeDoc = Document & { fonts: Set<FontFace> };
 const fakeDoc = (defaultView: unknown = null): FakeDoc =>
@@ -56,8 +67,40 @@ describe("the font file", () => {
     expect(licence.split(/\r?\n/)[0]).toMatch(/^Copyright .*Pixelify Sans Project Authors/);
     expect(licence.split(/\r?\n/)[0]).not.toMatch(/reserved font name/i);
     expect(existsSync(resolve(fontDir, "PixelifySans[wght].ttf"))).toBe(true);
-    // The name table (copyright, licence) is kept whole.
-    expect(readFileSync(resolve(fontDir, "subset.sh"), "utf8")).toContain("--name-IDs='*'");
+  });
+
+  // The build script reads these back from the finished WOFF2 (name IDs 0, 13
+  // and 14): they are what a copy of the font alone still says.
+  it("keeps the copyright and licence records inside the shipped font", () => {
+    const { copyright, licence, licenceUrl } = metrics();
+    expect(copyright).toMatch(/^Copyright .*Pixelify Sans Project Authors/);
+    expect(licence).toMatch(/SIL Open Font License, Version 1\.1/);
+    expect(licenceUrl).toMatch(/^https:\/\/scripts\.sil\.org\/OFL$/);
+  });
+
+  // The face has no tabular figures of its own, so `tabular-nums` alone does
+  // nothing: art/fonts/pixelify-sans/tabular.py makes the digits equal.
+  it("has ten digits of one width at every weight, and no kerning after them", () => {
+    const { digitAdvance, digitsKernedWithWhatFollows } = metrics();
+    expect(Object.keys(digitAdvance)).toEqual(["400", "500", "600", "700"]);
+    for (const [weight, advances] of Object.entries(digitAdvance)) {
+      expect(Object.keys(advances).join(""), weight).toBe("0123456789");
+      expect(new Set(Object.values(advances)).size, `widths at ${weight}`).toBe(1);
+      expect(advances["0"], weight).toBeGreaterThan(0);
+    }
+    expect(digitsKernedWithWhatFollows).toEqual([]);
+  });
+
+  // For the fallback font, whose tabular figures are a feature.
+  it("the clock and the total line ask for tabular figures, and the theme leaves that alone", () => {
+    for (const selector of [".gp-timer-time", ".gp-total-time"]) {
+      const own = rules.filter((r) => r.sel === selector && r.context.length === 0);
+      expect(own.length, selector).toBe(1);
+      expect(own[0].body, selector).toMatch(/font-variant-numeric:\s*tabular-nums;/);
+    }
+    for (const r of rules.filter((r) => namesClass(r.sel, "gp-theme-moon-phases"))) {
+      expect(r.body, r.sel).not.toMatch(/font-variant|font-feature|(?:^|[\s;])font:/);
+    }
   });
 
   it("rollup inlines woff2", () => {
@@ -110,6 +153,13 @@ describe("registerMoonFont", () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  // Nothing may reach onOpen: a throw there leaves the panel empty.
+  it("no document at all warns and does not throw", () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    expect(() => registerMoonFont(undefined as unknown as Document)).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
   // Without the range, FontFace declares the file as 400 only: the browser
   // then draws the clock at 400 and thickens it artificially.
   it("makes the face in the document's own window, with the file's weight range", async () => {
@@ -143,8 +193,9 @@ describe("where it is used", () => {
       expect(from, start).toBeGreaterThan(-1);
       return view.slice(from, view.indexOf("/**", from));
     };
-    expect(body("override onOpen(): Promise<void> {")).toContain(
-      "registerMoonFont(container.doc);"
+    // By order, so a call moved into a callback or another method fails.
+    expect(body("override onOpen(): Promise<void> {")).toMatch(
+      /^override onOpen\(\): Promise<void> \{ const container = this\.containerEl; container\.empty\(\); container\.addClass\("gp-root"\); registerMoonFont\(container\.doc\);/
     );
     // Before the early return, which is about the music frame's window.
     expect(body("private panelChangedWindows(): void {")).toMatch(
