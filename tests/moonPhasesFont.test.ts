@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
@@ -30,6 +31,7 @@ interface Metrics {
   copyright: string;
   licence: string;
   licenceUrl: string;
+  sha256: string;
 }
 /** Written by the font's build script, from the file it built. */
 const metrics = (): Metrics =>
@@ -76,6 +78,13 @@ describe("the font file", () => {
     expect(copyright).toMatch(/^Copyright .*Pixelify Sans Project Authors/);
     expect(licence).toMatch(/SIL Open Font License, Version 1\.1/);
     expect(licenceUrl).toMatch(/^https:\/\/scripts\.sil\.org\/OFL$/);
+  });
+
+  // Every other number in metrics.json is about the file it was written from.
+  // Without this, a font rebuilt or replaced by hand leaves them saying the old.
+  it("has metrics written from the committed file", () => {
+    const digest = createHash("sha256").update(readFileSync(subset)).digest("hex");
+    expect(metrics().sha256).toBe(digest);
   });
 
   // The face has no tabular figures of its own, so `tabular-nums` alone does

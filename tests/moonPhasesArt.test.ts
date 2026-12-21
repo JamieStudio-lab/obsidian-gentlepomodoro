@@ -188,6 +188,8 @@ describe("overtime", () => {
     const shared = rules.filter((r) => r.sel === ".gp-timer-time" && r.context.length === 0);
     expect(shared).toHaveLength(1);
     const own = terms(rule(`${THEME} .gp-timer-time.gp-overtime`));
+    // The approved size, exactly: "+99:59" was measured inside the zone at these.
+    expect(own).toEqual([1.6, 21, 2.8]);
     terms(shared[0].body).forEach((size, i) => {
       expect(own[i], `term ${i + 1} of the clamp`).toBeLessThan(size);
     });

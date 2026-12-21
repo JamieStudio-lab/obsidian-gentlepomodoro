@@ -15,8 +15,10 @@ shifts sideways every second. Two edits put that right, at every weight:
 2. No kerning after a digit.
 
 metrics.json is what tests/moonPhasesFont.test.ts can read: a WOFF2 it cannot.
-Every number in it is read back from the finished file.
+Every number in it is read back from the finished file, and its sha256 says
+which file that was.
 """
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -136,7 +138,9 @@ def main(path):
     equal_widths(font)
     no_kerning_after_digits(font)
     font.save(path)
-    text = json.dumps(metrics(TTFont(path)), indent=2, ensure_ascii=False)
+    data = metrics(TTFont(path))
+    data["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    text = json.dumps(data, indent=2, ensure_ascii=False)
     path.with_name("metrics.json").write_bytes((text + "\n").encode("utf-8"))
 
 
