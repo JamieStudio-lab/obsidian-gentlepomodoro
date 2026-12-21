@@ -81,6 +81,16 @@ describe("the theme block", () => {
     expect(block).toMatch(/--gp-scrim-alpha:\s*0;/);
   });
 
+  // An ink written on a text node would escape the checks on the tokens, here
+  // and in overtime. No rule of the theme needs one.
+  it("takes every text colour from a token", () => {
+    const literal = rules
+      .filter((r) => namesClass(r.sel, "gp-theme-moon-phases"))
+      .filter((r) => /(?:^|[\s;])color:\s*(?!var\(--gp-ink)/.test(r.body))
+      .map((r) => r.sel);
+    expect(literal).toEqual([]);
+  });
+
   it("hides the day/night badge", () => {
     expect(rule(".gp-theme-moon-phases .gp-daynight-indicator")).toMatch(/display:\s*none/);
   });
@@ -164,6 +174,27 @@ describe("overtime", () => {
       const floor = tone === "#333f59" ? 3.75 : 4.5;
       expect(contrast(red, tone), `the red on ${tone}`).toBeGreaterThanOrEqual(floor);
     }
+  });
+
+  // "+99:59" at the shared size is most of the moon wide, and its ends leave
+  // the zone where the inks read. The size is checked by eye on preview.html;
+  // this holds that no term falls back to the shared one.
+  it("sets the clock smaller than the shared clock, at every square", () => {
+    const terms = (body: string): number[] => {
+      const m = /font-size:\s*clamp\(([\d.]+)rem, ([\d.]+)cqi, ([\d.]+)rem\);/.exec(body);
+      if (!m) throw new Error(`no clamp in ${body}`);
+      return m.slice(1).map(Number);
+    };
+    const shared = rules.filter((r) => r.sel === ".gp-timer-time" && r.context.length === 0);
+    expect(shared).toHaveLength(1);
+    const own = terms(rule(`${THEME} .gp-timer-time.gp-overtime`));
+    terms(shared[0].body).forEach((size, i) => {
+      expect(own[i], `term ${i + 1} of the clamp`).toBeLessThan(size);
+    });
+    const sized = rules.filter((r) => namesClass(r.sel, "gp-theme-moon-phases"));
+    expect(sized.filter((r) => /font-size/.test(r.body)).map((r) => r.sel)).toEqual([
+      `${THEME} .gp-timer-time.gp-overtime`,
+    ]);
   });
 
   // A shared rule reveals the total line at 0.8: alpha again, blended or not.
@@ -259,7 +290,7 @@ describe("the plate files", () => {
     // If this is red, factory.js was edited or reformatted. Only a change the
     // maintainer has approved by eye may update the hash.
     expect(createHash("sha256").update(factorySource).digest("hex")).toBe(
-      "3e891a6769943e2df1b29fdb681359a8de6ee722e75e98bdaabec5263f01f9bf"
+      "125bfa0cd8161611584e7833b1d2ebb2f8bfddc9fd67e37529f5a26c426e8a19"
     );
     expect(factorySource.match(starList)).toHaveLength(1);
     expect(starPixels.size).toBeGreaterThan(0);
@@ -389,6 +420,18 @@ describe("the plate files", () => {
       }
       expect(wrong.slice(0, 5), `step ${j}: ${wrong.length} mid-tone pixels`).toEqual([]);
     }
+  });
+
+  // The zone is set in the factory; render.mjs only repeats it for the test above.
+  it("names the zone the factory draws", () => {
+    const line =
+      /zx = Math\.max\((\d+) - x, x - (\d+), 0\), zy = Math\.max\((\d+) - y, y - (\d+), 0\)/g;
+    const found = [...factorySource.matchAll(line)];
+    expect(found).toHaveLength(1);
+    const [x0, x1, y0, y1] = found[0].slice(1).map(Number);
+    expect(manifest().zone).toEqual({ x0, y0, x1, y1 });
+    // What the running text covers at 200, 220 and 280px (README.md).
+    expect({ x0, y0, x1, y1 }).toEqual({ x0: 20, y0: 32, x1: 108, y1: 96 });
   });
 
   it("uses only the fourteen approved colours", () => {

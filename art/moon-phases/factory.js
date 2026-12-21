@@ -118,7 +118,7 @@ for (var y = 0; y < N; y++) for (var x = 0; x < N; x++) {
     else v += (l > 0 ? .42 * l : .16 * l) * C.s * (1.45 - a) / .43;
   }
   // sphere shading: soft falloff away from the light and at the limb
-  var bold = 0, zx = Math.max(24 - x, x - 104, 0), zy = Math.max(34 - y, y - 96, 0), zd = Math.sqrt(zx * zx + zy * zy);
+  var bold = 0, zx = Math.max(20 - x, x - 108, 0), zy = Math.max(32 - y, y - 96, 0), zd = Math.sqrt(zx * zx + zy * zy);
   if (zd > 0) bold = ss(0, 13, zd);
   var shade = dx * LX + dy * LY;
   v -= ss(.80, 1.02, rad) * (.20 - shade * .16) + ss(.1, 1, -shade) * .08;

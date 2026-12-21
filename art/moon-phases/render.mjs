@@ -20,7 +20,7 @@ const M = 48;
 /** Wave w >= 1 appears at STAR_THRESHOLDS[w]; stars-0 is always there, so entry 0 is unused. */
 const STAR_THRESHOLDS = [0, 0.1, 0.28, 0.46, 0.64, 0.82];
 /** The text zone in factory.js (`zx`, `zy`), edges inclusive. */
-const ZONE = { x0: 24, y0: 34, x1: 104, y1: 96 };
+const ZONE = { x0: 20, y0: 32, x1: 108, y1: 96 };
 /** A slice is part-transparent for 1 / SLOPE of a session: a step, not a fade. */
 const SLOPE = 10000;
 /** Stars may fade: nothing in the dark sky is under the text. */

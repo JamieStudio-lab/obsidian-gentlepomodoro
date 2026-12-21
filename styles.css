@@ -4040,6 +4040,13 @@ body {
   --gp-ink-overtime: #960018;
 }
 
+/* The "+" makes the clock six characters wide, most of the moon at the shared
+   size, and its ends would leave the text zone for the limb and the sky. At
+   this size "+99:59" stays inside the zone (art/moon-phases/README.md). */
+.gp-theme-moon-phases .gp-timer-time.gp-overtime {
+  font-size: clamp(1.6rem, 21cqi, 2.8rem);
+}
+
 /* The shared reveals stop at 0.8, which is alpha in the ink again. Same gates
    as theirs, one class more specific: the touch one comes later in the file. */
 @media (hover: hover) {
