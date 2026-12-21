@@ -4,6 +4,10 @@ All notable changes to **Gentle Pomodoro** are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.6] — 2026-12-21
+
+_TODO(0.7.6): a fifth timer theme, Moon phases (a pixel-art moon that waxes over a focus and wanes over a break). Write this section when the feature is built; the date is provisional._
+
 ## [0.7.5] — 2026-12-12
 
 **Write the focus note while you focus.**

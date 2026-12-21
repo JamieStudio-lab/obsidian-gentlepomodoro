@@ -2,7 +2,7 @@
 
 A calm Pomodoro timer for Obsidian. Instead of a ticking clock, a picture changes slowly from day to night as you focus. Link a session to a task from the Tasks plugin, and keep a daily log you can read with Dataview.
 
-> **v0.7.5 (beta).** In the Obsidian [Community Plugins catalog](https://obsidian.md/plugins?id=gentle-pomo). See [Install](#install).
+> **v0.7.6 (beta).** In the Obsidian [Community Plugins catalog](https://obsidian.md/plugins?id=gentle-pomo). See [Install](#install).
 
 ## Features
 
@@ -13,6 +13,7 @@ A calm Pomodoro timer for Obsidian. Instead of a ticking clock, a picture change
   - **Frosted glass**: colour orbs drifting behind a frosted pane.
   - **Frosted glass 2**: the same, drawn as glass with a lit rim.
   - **Pixel city**: a pixel-art city whose windows light up as night falls.
+  <!-- TODO(0.7.6): add "Moon phases" (a pixel-art moon that waxes over a focus and wanes over a break) once it is built, and change "Four themes" to "Five themes". -->
 - A focus session runs from day to night; a break runs back toward day.
 - **No ticking countdown.** The time is hidden while a session runs. Hover the timer to see it, or tap it on a phone.
 - **Estimated end time** while a session runs, like `Ends 15:30`.

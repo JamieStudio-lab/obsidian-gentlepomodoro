@@ -4,6 +4,10 @@ Release-by-release design notes for Gentle Pomodoro, newest first. Each paragrap
 
 **Before changing an area, read its paragraphs here** — search for the file or function name (`grep -n "reviewModal" HISTORY.md`). The rules in them ("Rules not to undo", numbered trap lists, "do not re-apply") are still in force. Each release adds its paragraph at the top of its own section. User-facing changes are in [CHANGELOG.md](CHANGELOG.md).
 
+## 0.7.6
+
+_TODO(0.7.6): design notes for the Moon phases theme (decisions, traps, what is unverified). Not built yet._
+
 ## 0.7.5
 
 **0.7.5 lets the focus note be written during a focus.** The maintainer's call (2026-12-09, nine decisions plus answers to ten questions; the build spec is `.claude/mid-focus-note-0.7.5/SPEC.md`, the builders' departures `build-notes.md` beside it, 56 items; where they differ, the code and this paragraph win). **This reverses 0.7.1's "nothing changes while a focus is running".** The decisions: the mid-focus note IS the focus note (same faces, words and `Note` tail field, written only by `setSessionNote`; no new log field); the box belongs to the running session and **never opens by itself** (the pencil, the command and the status bar menu open it; no Notice at a start, an end or the zero crossing); Save during a focus only marks the words kept; **what is written at the end is what is in the box, Saved or not** (the auto-save reading, confirmed as Q1); a focus that writes no line carries its words into the next focus; the box is editable while paused; after a restart "Log it" also writes the kept note; no new setting (it rides on `focusNoteEnabled`).
