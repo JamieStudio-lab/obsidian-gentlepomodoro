@@ -7,6 +7,18 @@ describe("theme registry", () => {
     expect(THEME_IDS.length).toBeGreaterThan(0);
   });
 
+  // Written out rather than derived: the ids are stored in data.json, so one
+  // renamed or dropped sends its users back to the default.
+  it("holds the five themes, in picker order", () => {
+    expect(THEME_IDS).toEqual([
+      "classic",
+      "frosted-glass",
+      "frosted-glass-2",
+      "pixel-city",
+      "moon-phases",
+    ]);
+  });
+
   it("ships a default that is a real theme", () => {
     expect(THEME_IDS).toContain(DEFAULT_THEME);
   });
@@ -27,7 +39,7 @@ describe("resolveTheme", () => {
   // theme, an unresolved id would leave the timer square empty rather than
   // falling through to classic's rules the way it silently did before.
   it.each([
-    ["an unknown id", "moon-phases"],
+    ["an unknown id", "no-such-theme"],
     ["the pre-2026-05 legacy id", "sunset"],
     ["an empty string", ""],
     ["a number", 3],

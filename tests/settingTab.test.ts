@@ -913,6 +913,7 @@ describe("controls are wired through setControlValue", () => {
       { value: "frosted-glass", label: "Frosted glass" },
       { value: "frosted-glass-2", label: "Frosted glass 2" },
       { value: "pixel-city", label: "Pixel city" },
+      { value: "moon-phases", label: "Moon phases" },
     ]);
   });
 

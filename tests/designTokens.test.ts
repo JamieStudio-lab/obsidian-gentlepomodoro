@@ -252,6 +252,7 @@ describe("theme independence", () => {
     "frosted-glass": { family: "glass", nodes: /gp-(?:glass|orb)/ },
     "frosted-glass-2": { family: "glass", nodes: /gp-(?:glass|orb)/ },
     "pixel-city": { family: "pixel plates", nodes: /gp-pixel-city/ },
+    "moon-phases": { family: "moon plates", nodes: /gp-moon-phases/ },
   } as const;
 
   it("never lets one theme's selector name another family's classes", () => {

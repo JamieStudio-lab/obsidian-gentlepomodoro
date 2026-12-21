@@ -23,6 +23,7 @@ export const THEMES = {
   "frosted-glass": "Frosted glass",
   "frosted-glass-2": "Frosted glass 2",
   "pixel-city": "Pixel city",
+  "moon-phases": "Moon phases",
 } as const;
 
 export type PomoTheme = keyof typeof THEMES;

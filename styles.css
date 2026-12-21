@@ -3940,8 +3940,78 @@ body {
   }
 }
 
-/* ===== end of Theme 3: Pixel City. The rules below are shared chrome,
-   not the theme's; tests/designTokens.test.ts polices the theme up to here. ===== */
+/* ===== end of Theme 3: Pixel City. The rules below are not this theme's;
+   tests/designTokens.test.ts polices the theme up to here. ===== */
+
+/* =========================================================================
+   Theme 5: Moon Phases (pixel art)
+   -------------------------------------------------------------------------
+   The second raster theme: a silver moon in a night sky that waxes over a
+   focus and wanes over a break. It is night at both ends of the session; the
+   phase, not the sky, carries the progress.
+
+   The lit edge crosses the text, so no single ink can read on both sides of
+   it. The text is white and BLENDED instead: `difference` against the square
+   leaves it light on the dark side and turns it dark on the lit side, pixel
+   by pixel. Everything below that looks bare follows from that. Whatever is
+   drawn with the text goes through the blend too, so alpha in an ink costs
+   contrast on both sides, a text shadow smears the inverted edge, and a scrim
+   pulls the artwork toward the mid-tones, where difference has none to give.
+   ========================================================================= */
+.gp-theme-moon-phases {
+  --gp-font-display: "GP Pixelify Sans", var(--gp-font-rounded);
+  /* Ink: opaque white, all four. Size and weight carry the hierarchy here,
+     not alpha, and none may read --text-*: the blend would turn the user's
+     theme colour into another one. */
+  --gp-ink: #ffffff;
+  --gp-ink-dim: #ffffff;
+  --gp-ink-soft: #ffffff;
+  --gp-ink-faint: #ffffff;
+  --gp-ink-badge: #ffffff;
+  --gp-ink-shadow-lg: none;
+  --gp-ink-shadow: none;
+  --gp-ink-overtime: #ff6b6b;
+  --gp-ink-overtime-glow: none;
+
+  --gp-scrim-alpha: 0;
+  /* The sky's darkest tone, so a sliver at the clipped edge matches it. */
+  --gp-shape-base: #04060f;
+  --gp-shape-radius: var(--gp-radius-shape);
+  --gp-shadow-rgb: 0, 0, 0;
+}
+
+/* TEMP(task 3): a stand-in for the moon, half dark and half lit, so the blend
+   can be seen before the plates exist. */
+.gp-theme-moon-phases .gp-timer-shape {
+  background: linear-gradient(90deg, #131a2b 0 45%, #ccd5e2 45% 100%);
+}
+
+/* The blend goes on the CONTAINER. .gp-timer-content is a stacking context
+   (position + z-index), so it isolates its children: on the clock or the
+   label the same declaration has only the empty container to mix with and
+   does nothing. The container is a sibling of the shape, which is what puts
+   the artwork behind it in the same group. */
+.gp-theme-moon-phases .gp-timer-content {
+  mix-blend-mode: difference;
+}
+
+/* The badge sits in the blended container, so its pill and glyph would be
+   inverted with the text; the moon already says what it says. */
+.gp-theme-moon-phases .gp-daynight-indicator {
+  display: none;
+}
+
+/* The shadow-only breath in place of the 1.03x size pulse, which resamples a
+   bitmap every frame and shimmers on a pixel grid. Both guards are needed,
+   because this selector out-specifies two shared rules: the overtime glow
+   (overtime is still "running") and the reduced-motion `animation: none`. */
+@media (prefers-reduced-motion: no-preference) {
+  .gp-theme-moon-phases .gp-state-running:not(.gp-state-overtime) .gp-timer-shape {
+    animation-name: gp-gentle-pulse-glow;
+  }
+}
+
+/* ===== end of Theme 5: Moon Phases. ===== */
 
 /* In-view daily-goal progress line. Hidden on desktop (the status bar carries
    it there); revealed on mobile, where Obsidian hides the status bar entirely.
