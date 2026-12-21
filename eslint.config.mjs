@@ -17,6 +17,10 @@ export default defineConfig([
       // (tests/dataviewEngine.ts); named apart in case tests are ever linted.
       "tests/fixtures/**",
       "__mocks__/**",
+      // The artwork's dev scripts: plain JS that Node runs, like the configs
+      // above, and never shipped. art/moon-phases/factory.js must also stay
+      // exactly as the maintainer approved it.
+      "art/**",
       // obsidianmd's recommended set applies type-aware rules globally, which crash
       // on package.json (no TS project for it). We only need it to lint our TS.
       "package.json",
