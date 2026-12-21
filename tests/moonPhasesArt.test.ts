@@ -63,7 +63,10 @@ describe("the theme block", () => {
     const blended = rules
       .filter((r) => namesClass(r.sel, "gp-theme-moon-phases") && /mix-blend-mode/.test(r.body))
       .map((r) => r.sel);
-    expect(blended, "only the container may carry the blend").toEqual([container]);
+    expect(blended, "only the container may carry the blend, or end it").toEqual([
+      container,
+      ".gp-theme-moon-phases .gp-state-overtime .gp-timer-content",
+    ]);
   });
 
   // Alpha, a shadow, a veil or a --text-* read would each go through the blend
@@ -92,6 +95,92 @@ describe("the theme block", () => {
     expect(animated, "only the pulse swap may set an animation").toEqual([
       ".gp-theme-moon-phases .gp-state-running:not(.gp-state-overtime) .gp-timer-shape",
     ]);
+  });
+});
+
+/**
+ * Overtime ends the blend, so the inks have to read on their own: on the full
+ * moon after a focus, on the dark one after a break.
+ */
+describe("overtime", () => {
+  const THEME = ".gp-theme-moon-phases";
+  const LIT = ["#b7c2d3", "#ccd5e2", "#e2e8f0", "#f8fbff"];
+  const DARK = ["#131a2b", "#1c2438", "#273148", "#333f59"];
+  /** The clock is always .gp-overtime here; the label, end time and total line read the rest. */
+  const PLAIN_INKS = ["--gp-ink", "--gp-ink-dim", "--gp-ink-soft", "--gp-ink-faint"];
+
+  /** The token as the text inherits it: the mode's own rule, else the theme's block. */
+  function ink(mode: "focus" | "break", token: string): string {
+    const own = rules.filter((r) => r.sel === `${THEME} .gp-state-overtime.gp-mode-${mode}`);
+    expect(own.length, `overtime rules for ${mode}`).toBeLessThanOrEqual(1);
+    const read = (body: string): string | undefined =>
+      new RegExp(`(?:^|[\\s;])${token}:\\s*([^;]+);`).exec(body)?.[1];
+    const value = read(own[0]?.body ?? "") ?? read(rule(THEME)) ?? "";
+    expect(value, `${token} in ${mode} overtime must be opaque hex`).toMatch(/^#[0-9a-f]{6}$/);
+    return value;
+  }
+
+  const rgb = (hex: string): number[] => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  function contrast(a: string, b: string): number {
+    const [x, y] = [a, b].map((hex) => {
+      const [r, g, bl] = rgb(hex).map((v) => {
+        const c = v / 255;
+        return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+    });
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  }
+
+  it("turns the blend off", () => {
+    expect(rule(`${THEME} .gp-state-overtime .gp-timer-content`)).toMatch(
+      /mix-blend-mode:\s*normal;/
+    );
+  });
+
+  it("after a focus, writes in dark inks and a dark red that read on the full moon", () => {
+    for (const token of [...PLAIN_INKS, "--gp-ink-overtime"]) {
+      for (const tone of LIT) {
+        const ratio = contrast(ink("focus", token), tone);
+        expect(ratio, `${token} on ${tone}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    const [r, g, b] = rgb(ink("focus", "--gp-ink-overtime"));
+    expect(r, "the overtime ink is not a red").toBeGreaterThan(4 * Math.max(g, b, 1));
+  });
+
+  it("after a break, writes in light inks and the usual red on the dark moon", () => {
+    for (const token of PLAIN_INKS) {
+      for (const tone of DARK) {
+        const ratio = contrast(ink("break", token), tone);
+        expect(ratio, `${token} on ${tone}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    const red = ink("break", "--gp-ink-overtime");
+    expect(red).toBe("#ff6b6b");
+    // The maintainer chose the usual light red. It reaches 3.79:1 on the
+    // lightest dark tone: short of 4.5, above the 3:1 that large text needs.
+    for (const tone of DARK) {
+      const floor = tone === "#333f59" ? 3.75 : 4.5;
+      expect(contrast(red, tone), `the red on ${tone}`).toBeGreaterThanOrEqual(floor);
+    }
+  });
+
+  // A shared rule reveals the total line at 0.8: alpha again, blended or not.
+  it("reveals the total line at full opacity, by hover and by tap", () => {
+    for (const [selector, gate] of [
+      [".gp-timer-visual:hover .gp-total-time", "@media (hover: hover)"],
+      [".gp-timer-visual.gp-peek .gp-total-time", "@media (hover: none) and (pointer: coarse)"],
+    ]) {
+      const shared = rules.filter((r) => r.sel === selector);
+      expect(
+        shared.map((r) => r.context),
+        `the shared ${selector}`
+      ).toEqual([[gate]]);
+      expect(rule(`${THEME} ${selector}`)).toMatch(/opacity:\s*1;/);
+      const own = rules.find((r) => r.sel === `${THEME} ${selector}`);
+      expect(own?.context, `${THEME} ${selector}`).toEqual([gate]);
+    }
   });
 });
 
@@ -406,9 +495,12 @@ describe("agreement with the stylesheet and the build", () => {
 
   // --gp-progress is already eased on .gp-timer-visual; a second ease would
   // leave slices half-transparent for most of a second at every step.
-  it("puts no transition on any plate", () => {
-    expect(plateRules.length).toBeGreaterThan(1);
-    for (const r of plateRules) expect(r.body, r.sel).not.toMatch(/transition/);
+  // Every rule of the theme, so a selector that reaches the plates without
+  // naming one (`.gp-timer-shape img`) is caught too.
+  it("puts no transition on any plate, or anywhere else in the theme", () => {
+    const own = rules.filter((r) => namesClass(r.sel, "gp-theme-moon-phases"));
+    expect(own.length).toBeGreaterThan(plateRules.length);
+    for (const r of own) expect(r.body, r.sel).not.toMatch(/transition/);
   });
 
   it("only addresses plate classes the view builds", () => {
@@ -438,6 +530,7 @@ describe("agreement with the stylesheet and the build", () => {
 
   it("gives slice k the threshold k / M at the manifest's slope", () => {
     const { slope } = manifest();
+    expect(slope).toBe(10000);
     for (let k = 1; k <= M; k++) {
       expect(rule(`${THEME} .${shadowCls(k)}`)).toContain(
         `(${k} / ${M} - var(--gp-progress)) * ${slope}`
@@ -449,6 +542,7 @@ describe("agreement with the stylesheet and the build", () => {
     const { starThresholds } = manifest();
     for (let w = 1; w < STARS.length; w++) {
       const cls = `gp-moon-phases-stars-${w}`;
+      expect(rule(`${THEME} .${cls}`), cls).toMatch(/\) \* 100, 1\);/);
       expect(opacity(cls, starThresholds[w]), cls).toBe(0);
       expect(opacity(cls, starThresholds[w] + 0.011), cls).toBe(1);
     }

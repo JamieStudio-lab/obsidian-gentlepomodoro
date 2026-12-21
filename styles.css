@@ -4021,6 +4021,39 @@ body {
   }
 }
 
+/* Overtime ends the blend and writes in plain inks. It always sits at one end
+   of the session, so the ground is a single tone: the full moon after a focus,
+   the dark one after a break. A red put through `difference` would come out
+   cyan on the lit side. */
+.gp-theme-moon-phases .gp-state-overtime .gp-timer-content {
+  mix-blend-mode: normal;
+}
+
+/* After a focus: dark ink and a dark red, at least 5:1 on every lit tone under
+   the text. A break needs no rule of its own: the theme's white and its usual
+   light red are already the inks for the dark moon. */
+.gp-theme-moon-phases .gp-state-overtime.gp-mode-focus {
+  --gp-ink: #131a2b;
+  --gp-ink-dim: #131a2b;
+  --gp-ink-soft: #131a2b;
+  --gp-ink-faint: #131a2b;
+  --gp-ink-overtime: #960018;
+}
+
+/* The shared reveals stop at 0.8, which is alpha in the ink again. Same gates
+   as theirs, one class more specific: the touch one comes later in the file. */
+@media (hover: hover) {
+  .gp-theme-moon-phases .gp-timer-visual:hover .gp-total-time {
+    opacity: 1;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .gp-theme-moon-phases .gp-timer-visual.gp-peek .gp-total-time {
+    opacity: 1;
+  }
+}
+
 /* Generated: art/moon-phases/plates/rules.css, pasted whole. Change
    art/moon-phases/render.mjs and paste again; a test compares the two.
 
