@@ -542,10 +542,23 @@ describe("agreement with the stylesheet and the build", () => {
   // leave slices half-transparent for most of a second at every step.
   // Every rule of the theme, so a selector that reaches the plates without
   // naming one (`.gp-timer-shape img`) is caught too.
+  const reducedMotion = "@media (prefers-reduced-motion: reduce)";
+  const stillSelector = ".gp-theme-moon-phases .gp-timer-visual";
+  const isStill = (r: (typeof rules)[number]): boolean =>
+    r.sel === stillSelector && r.context.join() === reducedMotion;
+
   it("puts no transition on any plate, or anywhere else in the theme", () => {
     const own = rules.filter((r) => namesClass(r.sel, "gp-theme-moon-phases"));
     expect(own.length).toBeGreaterThan(plateRules.length);
-    for (const r of own) expect(r.body, r.sel).not.toMatch(/transition/);
+    for (const r of own.filter((r) => !isStill(r))) expect(r.body, r.sel).not.toMatch(/transition/);
+  });
+
+  // The shared ease on --gp-progress would sweep the shadow's hard edge across
+  // the moon on Skip and Reset.
+  it("stops the progress ease under reduced motion", () => {
+    const still = rules.filter(isStill);
+    expect(still.length).toBe(1);
+    expect(still[0].body.trim()).toBe("transition: none;");
   });
 
   it("only addresses plate classes the view builds", () => {

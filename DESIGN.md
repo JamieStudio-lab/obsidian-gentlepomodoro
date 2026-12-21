@@ -113,7 +113,8 @@ lever that makes an arbitrary supplied picture safe for white text, and it is a 
 it needs no DOM node and no place in the artwork switch. Classic and both frosted themes set it to
 0; Pixel City (0.6.2) is its first user, at 0.10 — a bitmap cannot be retuned per Obsidian theme
 the way a gradient can, so the plates keep every pale band out of the clock zone and the veil
-carries the rest.
+carries the rest. Moon phases (0.7.6) sets every ink to opaque white and both ink shadows to
+`none`, because its text is blended with the art, and sets the scrim to 0.
 
 **The frosted themes are the ones whose legibility is not fully token-driven.** Their
 orb-and-lobe-desaturation rules fix a _text_ problem by mutating _artwork_ — dropping `saturate()` on

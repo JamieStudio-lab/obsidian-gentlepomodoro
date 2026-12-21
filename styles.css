@@ -4281,6 +4281,16 @@ body {
   opacity: clamp(0, (48 / 48 - var(--gp-progress)) * 10000, 1);
 }
 
+/* The shared ease on --gp-progress (.gp-timer-visual) is off here under
+   reduced motion: without this, Skip and Reset sweep a hard shadow edge across
+   the moon in 0.8 s for a user who asked for reduced motion. It is the only
+   transition on that element, so nothing else is lost. */
+@media (prefers-reduced-motion: reduce) {
+  .gp-theme-moon-phases .gp-timer-visual {
+    transition: none;
+  }
+}
+
 /* ===== end of Theme 5: Moon Phases. ===== */
 
 /* In-view daily-goal progress line. Hidden on desktop (the status bar carries

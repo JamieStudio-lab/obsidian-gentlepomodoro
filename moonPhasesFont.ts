@@ -3,6 +3,9 @@
  * 1.1), cut to Basic Latin by art/fonts/pixelify-sans/subset.sh and inlined
  * into main.js like the plates.
  *
+ * Copyright 2021 The Pixelify Sans Project Authors (https://github.com/eifetx/Pixelify-Sans)
+ * SIL Open Font License 1.1, https://openfontlicense.org
+ *
  * Registered from here and not with an @font-face, so that styles.css carries
  * no base64. A pop-out window is a document of its own with its own fonts,
  * which is why this is asked for per document: the view calls it at open and
