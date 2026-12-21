@@ -5,6 +5,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
+import { MOON_PHASES_LAYERS } from "../moonPhasesArt";
 import { THEMES } from "../themes";
 import { namesClass, parseRules, stripComments } from "./cssRules";
 import { decodeIndexed } from "./pngIndexed";
@@ -20,12 +21,33 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const css = stripComments(readFileSync(resolve(root, "styles.css"), "utf8"));
 const rules = parseRules(css);
 
-/** The bodies of every rule with exactly this selector, joined; fails when there is none. */
+/**
+ * The body of the one rule with exactly this selector. Exactly one: a second
+ * rule further down would win in the panel while the first still passed here.
+ */
 function rule(selector: string): string {
   const found = rules.filter((r) => r.sel === selector);
-  expect(found.length, `no ${selector} rule in styles.css`).toBeGreaterThan(0);
-  return found.map((r) => r.body).join("\n");
+  expect(found.length, `${selector} rules in styles.css`).toBe(1);
+  return found[0].body;
 }
+
+const artDir = resolve(root, "art/moon-phases");
+const platesDir = resolve(artDir, "plates");
+
+interface Manifest {
+  M: number;
+  starThresholds: number[];
+  zone: { x0: number; y0: number; x1: number; y1: number };
+  slope: number;
+}
+
+const two = (n: number): string => String(n).padStart(2, "0");
+const STARS = [0, 1, 2, 3, 4, 5].map((w) => `stars-${w}`);
+const SHADOWS = Array.from({ length: 48 }, (_, i) => `shadow-${two(i + 1)}`);
+const NAMES = ["base", ...STARS, ...SHADOWS];
+
+const manifest = (): Manifest =>
+  JSON.parse(readFileSync(resolve(platesDir, "manifest.json"), "utf8")) as Manifest;
 
 describe("the theme block", () => {
   it("is registered", () => {
@@ -64,6 +86,12 @@ describe("the theme block", () => {
     expect(css).toMatch(
       /@media \(prefers-reduced-motion: no-preference\) \{\s*\.gp-theme-moon-phases \.gp-state-running:not\(\.gp-state-overtime\) \.gp-timer-shape \{\s*animation-name: gp-gentle-pulse-glow;/
     );
+    const animated = rules
+      .filter((r) => namesClass(r.sel, "gp-theme-moon-phases") && /animation/.test(r.body))
+      .map((r) => r.sel);
+    expect(animated, "only the pulse swap may set an animation").toEqual([
+      ".gp-theme-moon-phases .gp-state-running:not(.gp-state-overtime) .gp-timer-shape",
+    ]);
   });
 });
 
@@ -73,17 +101,9 @@ describe("the theme block", () => {
  * in how the generator cuts the picture up cannot also hide in the check.
  */
 describe("the plate files", () => {
-  const artDir = resolve(root, "art/moon-phases");
-  const platesDir = resolve(artDir, "plates");
   const SIZE = 128;
   const PIXELS = SIZE * SIZE;
 
-  interface Manifest {
-    M: number;
-    starThresholds: number[];
-    zone: { x0: number; y0: number; x1: number; y1: number };
-    slope: number;
-  }
   type Draw = (
     ctx: {
       createImageData(w: number, h: number): { data: Uint8ClampedArray };
@@ -92,13 +112,6 @@ describe("the plate files", () => {
     p: number
   ) => void;
 
-  const two = (n: number): string => String(n).padStart(2, "0");
-  const STARS = [0, 1, 2, 3, 4, 5].map((w) => `stars-${w}`);
-  const SHADOWS = Array.from({ length: 48 }, (_, i) => `shadow-${two(i + 1)}`);
-  const NAMES = ["base", ...STARS, ...SHADOWS];
-
-  const manifest = (): Manifest =>
-    JSON.parse(readFileSync(resolve(platesDir, "manifest.json"), "utf8")) as Manifest;
   const bytesOf = (name: string): Buffer => readFileSync(resolve(platesDir, `${name}.png`));
 
   /** One number per pixel, 0xRRGGBBAA, so whole pixels compare with ===. */
@@ -190,6 +203,20 @@ describe("the plate files", () => {
       const alphas = new Set(Array.from(plate(name), (pixel) => pixel % 0x100));
       expect([...alphas].sort(), name).toEqual(name === "base" ? [255] : [0, 255]);
     }
+  });
+
+  // A padded palette is what made Pixel City's first plates 60% zeros.
+  it("carry no palette entry that no pixel uses", () => {
+    for (const name of NAMES) {
+      expect(decodeIndexed(bytesOf(name)).unusedPalette, name).toEqual([]);
+    }
+  });
+
+  it("are read by a decoder that refuses a damaged chunk", () => {
+    const bytes = bytesOf("base");
+    const at = bytes.indexOf("PLTE") + 4;
+    bytes[at] ^= 1; // one colour, off by one: still a valid palette
+    expect(() => decodeIndexed(bytes)).toThrow(/PLTE.*CRC/);
   });
 
   it("has 48 disjoint shadow slices", () => {
@@ -301,5 +328,158 @@ describe("the plate files", () => {
     } finally {
       rmSync(out, { recursive: true, force: true });
     }
+  });
+});
+
+/**
+ * The list in moonPhasesArt.ts, the files on disk, the rules in styles.css, the
+ * view and the build config have to agree, and nothing else checks that they do.
+ */
+describe("agreement with the stylesheet and the build", () => {
+  const THEME = ".gp-theme-moon-phases";
+  const SHARED = `${THEME} .gp-moon-phases`;
+  const M = SHADOWS.length;
+  const shadowCls = (k: number): string => `gp-moon-phases-shadow-${two(k)}`;
+  const shadowsAt = (p: number): number[] => SHADOWS.map((_, i) => opacity(shadowCls(i + 1), p));
+  const plateRules = rules.filter((r) => /\.gp-moon-phases(?![\w])/.test(r.sel));
+
+  /** A plate's opacity at progress p, worked out from its rule as the browser would. */
+  function opacity(cls: string, p: number): number {
+    const body = rule(`${THEME} .${cls}`);
+    const m = /^\s*opacity:\s*clamp\(0, \((.+)\) \* (\d+), 1\);\s*$/.exec(body);
+    if (!m) throw new Error(`cannot read the rule for ${cls}: ${body}`);
+    const sides = m[1].split(" - ");
+    expect(sides, cls).toHaveLength(2);
+    const value = (side: string): number => {
+      if (side === "var(--gp-progress)") return p;
+      const f = /^([\d.]+)(?: \/ (\d+))?$/.exec(side);
+      if (!f) throw new Error(`cannot read "${side}" in the rule for ${cls}`);
+      return Number(f[1]) / Number(f[2] ?? 1);
+    };
+    return Math.min(1, Math.max(0, (value(sides[0]) - value(sides[1])) * Number(m[2])));
+  }
+
+  it("lists the plates bottom to top", () => {
+    expect(MOON_PHASES_LAYERS.map((l) => l.cls)).toEqual(NAMES.map((n) => `gp-moon-phases-${n}`));
+  });
+
+  it("imports every plate file on disk exactly once, under its own class", () => {
+    const source = readFileSync(resolve(root, "moonPhasesArt.ts"), "utf8");
+    const imports = [
+      ...source.matchAll(/import (\w+) from "\.\/art\/moon-phases\/plates\/([a-z0-9-]+)\.png"/g),
+    ];
+    const onDisk = readdirSync(platesDir).filter((f) => f.endsWith(".png") && f !== "preview.png");
+    expect(imports.map((m) => `${m[2]}.png`).sort()).toEqual(onDisk.sort());
+    expect(source.match(/^import /gm)).toHaveLength(imports.length);
+    // Two plates swapped in the list would pass everything above.
+    for (const [, variable, name] of imports) {
+      expect(source).toContain(`{ cls: "gp-moon-phases-${name}", src: ${variable} }`);
+    }
+  });
+
+  it("resolves every plate to a non-empty source", () => {
+    for (const { cls, src } of MOON_PHASES_LAYERS) {
+      expect(typeof src, cls).toBe("string");
+      expect(src.length, cls).toBeGreaterThan(0);
+    }
+  });
+
+  it("is what the view builds", () => {
+    const view = readFileSync(resolve(root, "GentlePomoView.ts"), "utf8");
+    const loop = /for \(const layer of MOON_PHASES_LAYERS\) \{([\s\S]*?)\n {4}\}/.exec(view);
+    expect(loop, "the view has no loop over MOON_PHASES_LAYERS").not.toBeNull();
+    expect(loop?.[1]).toContain('this.timerShape.createEl("img", {');
+    expect(loop?.[1]).toContain("cls: `gp-art gp-moon-phases ${layer.cls}`");
+    expect(loop?.[1]).toContain(
+      'attr: { src: layer.src, alt: "", "aria-hidden": "true", draggable: "false" }'
+    );
+  });
+
+  it("shows the plates, unsmoothed, only inside the theme", () => {
+    const shared = rule(SHARED);
+    expect(shared).toMatch(/display:\s*block;/);
+    expect(shared).toMatch(/image-rendering:\s*pixelated;/);
+    expect(shared).toMatch(/object-fit:\s*cover;/);
+    expect(shared).toMatch(/z-index:\s*1;/);
+    for (const r of plateRules) expect(namesClass(r.sel, "gp-theme-moon-phases"), r.sel).toBe(true);
+  });
+
+  // --gp-progress is already eased on .gp-timer-visual; a second ease would
+  // leave slices half-transparent for most of a second at every step.
+  it("puts no transition on any plate", () => {
+    expect(plateRules.length).toBeGreaterThan(1);
+    for (const r of plateRules) expect(r.body, r.sel).not.toMatch(/transition/);
+  });
+
+  it("only addresses plate classes the view builds", () => {
+    const built = new Set(MOON_PHASES_LAYERS.map((l) => l.cls));
+    const addressed = [...css.matchAll(/\.(gp-moon-phases-[\w-]+)/g)].map((m) => m[1]);
+    expect(addressed.length).toBeGreaterThan(0);
+    expect(addressed.filter((cls) => !built.has(cls))).toEqual([]);
+  });
+
+  it("stars-0 and the base have no opacity rule", () => {
+    for (const cls of ["gp-moon-phases-base", "gp-moon-phases-stars-0"]) {
+      expect(rules.filter((r) => namesClass(r.sel, cls)).map((r) => r.sel)).toEqual([]);
+    }
+  });
+
+  // The rules are generated: change render.mjs and paste its rules.css again.
+  it("carries the generator's plate rules, whole", () => {
+    const flat = (r: { context: string[]; sel: string; body: string }): string =>
+      [...r.context, r.sel, r.body.trim().replace(/\s+/g, " ")].join(" | ");
+    const generated = parseRules(
+      stripComments(readFileSync(resolve(platesDir, "rules.css"), "utf8"))
+    );
+    expect(generated).toHaveLength(STARS.length - 1 + M);
+    const pasted = plateRules.filter((r) => r.sel !== SHARED);
+    expect(pasted.map(flat)).toEqual(generated.map(flat));
+  });
+
+  it("gives slice k the threshold k / M at the manifest's slope", () => {
+    const { slope } = manifest();
+    for (let k = 1; k <= M; k++) {
+      expect(rule(`${THEME} .${shadowCls(k)}`)).toContain(
+        `(${k} / ${M} - var(--gp-progress)) * ${slope}`
+      );
+    }
+  });
+
+  it("brings each star wave in at the manifest's threshold", () => {
+    const { starThresholds } = manifest();
+    for (let w = 1; w < STARS.length; w++) {
+      const cls = `gp-moon-phases-stars-${w}`;
+      expect(opacity(cls, starThresholds[w]), cls).toBe(0);
+      expect(opacity(cls, starThresholds[w] + 0.011), cls).toBe(1);
+    }
+  });
+
+  // A half-transparent slice is a mid-tone band under the text. These are
+  // moments between steps, where most of a session is spent.
+  it("between steps: no slice is partial for more than 1 / slope of a session", () => {
+    for (const p of [0.011, 0.25 + 1 / 96, 0.5137, 0.9 + 1 / 300]) {
+      for (let k = 1; k <= M; k++) {
+        expect([0, 1], `slice ${k} at ${p}`).toContain(opacity(shadowCls(k), p));
+      }
+    }
+  });
+
+  // The ease on Skip and Reset can overshoot, and k / M is itself a boundary.
+  it("edges of the range: every opacity stays in 0…1 and the right slices show", () => {
+    const showing = (j: number): number[] => SHADOWS.map((_, i) => (i < j ? 0 : 1));
+    expect(shadowsAt(-0.05)).toEqual(showing(0));
+    expect(shadowsAt(0)).toEqual(showing(0));
+    for (let j = 1; j < M; j++) expect(shadowsAt(j / M), `step ${j}`).toEqual(showing(j));
+    expect(shadowsAt(1)).toEqual(showing(M));
+    expect(shadowsAt(1.05)).toEqual(showing(M));
+    for (let w = 1; w < STARS.length; w++) {
+      expect(opacity(`gp-moon-phases-stars-${w}`, -0.05)).toBe(0);
+      expect(opacity(`gp-moon-phases-stars-${w}`, 1.05)).toBe(1);
+    }
+  });
+
+  it("is bundled into main.js by rollup", () => {
+    const rollup = readFileSync(resolve(root, "rollup.config.mjs"), "utf8");
+    expect(rollup).toMatch(/include:\s*\[[^\]]*"\*\*\/\*\.png"/);
   });
 });

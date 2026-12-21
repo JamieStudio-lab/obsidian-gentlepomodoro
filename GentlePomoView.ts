@@ -1,6 +1,7 @@
 import { ItemView, Notice, Platform, WorkspaceLeaf, setIcon } from "obsidian";
 import type { TAbstractFile } from "obsidian";
 import { THEME_IDS, resolveTheme, themeClass } from "./themes";
+import { MOON_PHASES_LAYERS } from "./moonPhasesArt";
 import { PIXEL_CITY_LAYERS } from "./pixelCityArt";
 import { activeSegmentIndex, VOLUME_OPTIONS } from "./segmentedChoice";
 import type GentlePomoPlugin from "./main";
@@ -442,6 +443,14 @@ export class GentlePomoView extends ItemView {
     for (const layer of PIXEL_CITY_LAYERS) {
       this.timerShape.createEl("img", {
         cls: `gp-art gp-pixel-city ${layer.cls}`,
+        attr: { src: layer.src, alt: "", "aria-hidden": "true", draggable: "false" },
+      });
+    }
+
+    // Moon Phases: its plates (moonPhasesArt.ts), built the same way.
+    for (const layer of MOON_PHASES_LAYERS) {
+      this.timerShape.createEl("img", {
+        cls: `gp-art gp-moon-phases ${layer.cls}`,
         attr: { src: layer.src, alt: "", "aria-hidden": "true", draggable: "false" },
       });
     }

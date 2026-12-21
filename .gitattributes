@@ -4,3 +4,7 @@ tests/fixtures/dataview/main.js -text
 
 # The approved Moon Phases drawing: tests/moonPhasesArt.test.ts checks its sha256.
 art/moon-phases/factory.js -text
+
+# Generated, and compared byte for byte with a fresh render.
+art/moon-phases/plates/*.json text eol=lf
+art/moon-phases/plates/*.css text eol=lf

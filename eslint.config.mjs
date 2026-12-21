@@ -20,7 +20,7 @@ export default defineConfig([
       // The artwork's dev scripts: plain JS that Node runs, like the configs
       // above, and never shipped. art/moon-phases/factory.js must also stay
       // exactly as the maintainer approved it.
-      "art/**",
+      "art/**/*.{js,mjs}",
       // obsidianmd's recommended set applies type-aware rules globally, which crash
       // on package.json (no TS project for it). We only need it to lint our TS.
       "package.json",

@@ -3980,10 +3980,20 @@ body {
   --gp-shadow-rgb: 0, 0, 0;
 }
 
-/* TEMP(task 3): a stand-in for the moon, half dark and half lit, so the blend
-   can be seen before the plates exist. */
-.gp-theme-moon-phases .gp-timer-shape {
-  background: linear-gradient(90deg, #131a2b 0 45%, #ccd5e2 45% 100%);
+/* 55 plates, each an <img class="gp-art gp-moon-phases …"> from
+   moonPhasesArt.ts. The sky, the full moon and nine stars never change; the
+   rest is switched by the generated rules at the end of this block. */
+.gp-theme-moon-phases .gp-moon-phases {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated; /* 128px art on a larger square: hard pixels, no blur */
+  z-index: 1; /* above the shape's base colour */
+  pointer-events: none;
+  user-select: none;
 }
 
 /* The blend goes on the CONTAINER. .gp-timer-content is a stacking context
@@ -4009,6 +4019,226 @@ body {
   .gp-theme-moon-phases .gp-state-running:not(.gp-state-overtime) .gp-timer-shape {
     animation-name: gp-gentle-pulse-glow;
   }
+}
+
+/* Generated: art/moon-phases/plates/rules.css, pasted whole. Change
+   art/moon-phases/render.mjs and paste again; a test compares the two.
+
+   Five star waves come out, and the dark side goes in 48 slices from right to
+   left. A slice switches 100 times more steeply than a star fades: a slice
+   that is half gone is a mid-tone band under the text, where the blend has no
+   contrast to give. No plate has a transition: --gp-progress is already eased
+   on .gp-timer-visual. */
+.gp-theme-moon-phases .gp-moon-phases-stars-1 {
+  opacity: clamp(0, (var(--gp-progress) - 0.1) * 100, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-stars-2 {
+  opacity: clamp(0, (var(--gp-progress) - 0.28) * 100, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-stars-3 {
+  opacity: clamp(0, (var(--gp-progress) - 0.46) * 100, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-stars-4 {
+  opacity: clamp(0, (var(--gp-progress) - 0.64) * 100, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-stars-5 {
+  opacity: clamp(0, (var(--gp-progress) - 0.82) * 100, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-01 {
+  opacity: clamp(0, (1 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-02 {
+  opacity: clamp(0, (2 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-03 {
+  opacity: clamp(0, (3 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-04 {
+  opacity: clamp(0, (4 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-05 {
+  opacity: clamp(0, (5 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-06 {
+  opacity: clamp(0, (6 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-07 {
+  opacity: clamp(0, (7 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-08 {
+  opacity: clamp(0, (8 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-09 {
+  opacity: clamp(0, (9 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-10 {
+  opacity: clamp(0, (10 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-11 {
+  opacity: clamp(0, (11 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-12 {
+  opacity: clamp(0, (12 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-13 {
+  opacity: clamp(0, (13 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-14 {
+  opacity: clamp(0, (14 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-15 {
+  opacity: clamp(0, (15 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-16 {
+  opacity: clamp(0, (16 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-17 {
+  opacity: clamp(0, (17 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-18 {
+  opacity: clamp(0, (18 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-19 {
+  opacity: clamp(0, (19 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-20 {
+  opacity: clamp(0, (20 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-21 {
+  opacity: clamp(0, (21 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-22 {
+  opacity: clamp(0, (22 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-23 {
+  opacity: clamp(0, (23 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-24 {
+  opacity: clamp(0, (24 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-25 {
+  opacity: clamp(0, (25 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-26 {
+  opacity: clamp(0, (26 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-27 {
+  opacity: clamp(0, (27 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-28 {
+  opacity: clamp(0, (28 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-29 {
+  opacity: clamp(0, (29 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-30 {
+  opacity: clamp(0, (30 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-31 {
+  opacity: clamp(0, (31 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-32 {
+  opacity: clamp(0, (32 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-33 {
+  opacity: clamp(0, (33 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-34 {
+  opacity: clamp(0, (34 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-35 {
+  opacity: clamp(0, (35 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-36 {
+  opacity: clamp(0, (36 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-37 {
+  opacity: clamp(0, (37 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-38 {
+  opacity: clamp(0, (38 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-39 {
+  opacity: clamp(0, (39 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-40 {
+  opacity: clamp(0, (40 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-41 {
+  opacity: clamp(0, (41 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-42 {
+  opacity: clamp(0, (42 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-43 {
+  opacity: clamp(0, (43 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-44 {
+  opacity: clamp(0, (44 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-45 {
+  opacity: clamp(0, (45 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-46 {
+  opacity: clamp(0, (46 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-47 {
+  opacity: clamp(0, (47 / 48 - var(--gp-progress)) * 10000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-48 {
+  opacity: clamp(0, (48 / 48 - var(--gp-progress)) * 10000, 1);
 }
 
 /* ===== end of Theme 5: Moon Phases. ===== */

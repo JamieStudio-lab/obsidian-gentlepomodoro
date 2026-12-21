@@ -32,9 +32,14 @@
         --text-muted: #b3b3b3;
       }
       .leaf {
-        width: 320px;
-        height: 300px;
+        width: 360px; /* room for the 280px square and the panel's padding */
+        height: 340px;
         background: var(--background-primary);
+      }
+      /* The square's own floor and ceiling, so it takes any of the sizes below. */
+      .leaf .gp-timer-visual {
+        min-width: 0;
+        max-width: var(--preview-size, 220px);
       }
       form {
         display: grid;
@@ -88,10 +93,36 @@
       <label><input type="checkbox" data-state="gp-mode-focus" checked /> gp-mode-focus</label>
       <label><input type="checkbox" data-state="gp-mode-break" /> gp-mode-break</label>
       <label><input type="checkbox" id="dark" /> dark Obsidian</label>
+      <label>
+        square
+        <select id="size">
+          <option>150</option>
+          <option>200</option>
+          <option selected>220</option>
+          <option>280</option>
+        </select>
+      </label>
     </form>
 
     <script>
       const visual = document.querySelector(".gp-timer-visual");
+
+      // The plates, named and stacked as in moonPhasesArt.ts, bottom to top.
+      const plates = [
+        "base",
+        ...[0, 1, 2, 3, 4, 5].map((w) => `stars-${w}`),
+        ...Array.from({ length: 48 }, (_, i) => `shadow-${String(i + 1).padStart(2, "0")}`),
+      ];
+      for (const name of plates) {
+        const img = document.createElement("img");
+        img.className = `gp-art gp-moon-phases gp-moon-phases-${name}`;
+        img.src = `plates/${name}.png`;
+        img.alt = "";
+        img.setAttribute("aria-hidden", "true");
+        img.draggable = false;
+        visual.querySelector(".gp-timer-shape").append(img);
+      }
+
       const box = (cls) => document.querySelector(`[data-state="${cls}"]`);
       const boxes = [...document.querySelectorAll("[data-state]")];
       const progress = document.getElementById("progress");
@@ -100,6 +131,7 @@
         for (const b of boxes) visual.classList.toggle(b.dataset.state, b.checked);
         visual.style.setProperty("--gp-progress", progress.value);
         document.getElementById("progress-value").textContent = progress.value;
+        visual.style.setProperty("--preview-size", `${document.getElementById("size").value}px`);
 
         // The texts the view writes for these states.
         const overtime = box("gp-state-overtime").checked;
