@@ -8,3 +8,8 @@ art/moon-phases/factory.js -text
 # Generated, and compared byte for byte with a fresh render.
 art/moon-phases/plates/*.json text eol=lf
 art/moon-phases/plates/*.css text eol=lf
+
+# The font and its licence as downloaded.
+art/fonts/pixelify-sans/OFL.txt -text
+*.ttf binary
+*.woff2 binary

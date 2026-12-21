@@ -15,6 +15,12 @@
     <meta charset="utf-8" />
     <title>Moon phases preview</title>
     <style>
+      /* The plugin registers this from moonPhasesFont.ts; here the file itself. */
+      @font-face {
+        font-family: "GP Pixelify Sans";
+        src: url("../fonts/pixelify-sans/GP-PixelifySans.woff2") format("woff2");
+        font-weight: 400 700;
+      }
       /* Stand-ins for the few Obsidian variables the square reads. */
       body {
         --background-primary: #ffffff;

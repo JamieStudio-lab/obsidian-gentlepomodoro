@@ -2,6 +2,7 @@ import { ItemView, Notice, Platform, WorkspaceLeaf, setIcon } from "obsidian";
 import type { TAbstractFile } from "obsidian";
 import { THEME_IDS, resolveTheme, themeClass } from "./themes";
 import { MOON_PHASES_LAYERS } from "./moonPhasesArt";
+import { registerMoonFont } from "./moonPhasesFont";
 import { PIXEL_CITY_LAYERS } from "./pixelCityArt";
 import { activeSegmentIndex, VOLUME_OPTIONS } from "./segmentedChoice";
 import type GentlePomoPlugin from "./main";
@@ -368,6 +369,7 @@ export class GentlePomoView extends ItemView {
     const container = this.containerEl;
     container.empty();
     container.addClass("gp-root");
+    registerMoonFont(container.doc);
 
     // Toggle .gp-compact when the panel is a short, wide leaf (e.g. iPhone landscape),
     // measured directly off the panel element. We can't use viewport media queries
@@ -1152,6 +1154,10 @@ export class GentlePomoView extends ItemView {
    * carried across.
    */
   private panelChangedWindows(): void {
+    // Fonts belong to a document, so the new one needs the Moon Phases face too.
+    // Above the guard, which is about the music: with music off, a panel opened in
+    // a pop-out and moved to the main window returns there.
+    registerMoonFont(this.containerEl.doc);
     if (this.containerEl.win === this.frameWindow.win) return;
     this.rebuildMusicFrame();
   }
