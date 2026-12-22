@@ -25,8 +25,8 @@ const ZONE = { x0: 20, y0: 32, x1: 108, y1: 96 };
  * A slice is part-transparent for 1 / SLOPE of a session: a step, not a fade.
  * The clock moves progress once a second, about 1 / 1500 of a 25-minute focus
  * a time, and then rests: at 10000 one crossing in seven rested inside the
- * fade for a whole second, a sliver of grey pixels on the edge that came and
- * went. At this slope a rest inside it is one crossing in several thousand.
+ * fade, part-switched, for a whole second. At this slope a rest inside it is
+ * one crossing in several thousand.
  */
 const SLOPE = 10000000;
 /** Stars may fade: nothing in the dark sky is under the text. */

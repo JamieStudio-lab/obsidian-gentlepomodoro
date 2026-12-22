@@ -573,6 +573,52 @@ describe("agreement with the stylesheet and the build", () => {
     for (const r of plateRules) expect(namesClass(r.sel, "gp-theme-moon-phases"), r.sel).toBe(true);
   });
 
+  // 128 art pixels on a square that is no multiple of 128: where a screen
+  // pixel's centre lies exactly on the edge between two art pixels, which one
+  // it shows is the last bit of the browser's arithmetic. In Obsidian those
+  // columns (27, 82, 137 and 192 of 220) flipped from one repaint to the next.
+  describe("the plates sit a fraction of a pixel off the grid", () => {
+    const shared = rule(".gp-theme-moon-phases .gp-moon-phases");
+    const shift = /transform:\s*translate\(([\d.]+)px,\s*([\d.]+)px\);/.exec(shared);
+    const t = Number(shift?.[1]);
+    /** How near a screen pixel's centre comes to an edge between art pixels, in screen pixels. */
+    const margin = (size: number, by: number): number => {
+      let least = Infinity;
+      for (let n = 0; n < size; n++) {
+        const at = ((n + 0.5 - by) * 128) / size;
+        least = Math.min(least, (Math.abs(at - Math.round(at)) * size) / 128);
+      }
+      return least;
+    };
+
+    it("by the same 1/256px on both axes", () => {
+      expect(shift, "a translate in px on the shared plate rule").not.toBeNull();
+      expect(shift?.[2]).toBe(shift?.[1]);
+      expect(t).toBe(1 / 256);
+    });
+
+    it("unshifted, four columns of a 220px square sit exactly on an edge", () => {
+      const on = [];
+      for (let n = 0; n < 220; n++) if (Number.isInteger(((n + 0.5) * 128) / 220)) on.push(n);
+      expect(on).toEqual([27, 82, 137, 192]);
+      expect(margin(220, 0)).toBe(0);
+    });
+
+    it("shifted, no centre is on an edge at any size of the square", () => {
+      for (let size = 100; size <= 400; size++) {
+        expect(margin(size, t), `${size}px`).toBeGreaterThanOrEqual(1 / 256 - 1e-9);
+      }
+    });
+
+    it("nor on a 2x or 3x screen, where the shift is that many device pixels", () => {
+      for (let size = 100; size <= 400; size++) {
+        for (const dpr of [2, 3]) {
+          expect(margin(size * dpr, t * dpr), `${size}px at ${dpr}x`).toBeGreaterThan(1 / 300);
+        }
+      }
+    });
+  });
+
   // --gp-progress is already eased on .gp-timer-visual; a second ease would
   // leave slices half-transparent for most of a second at every step.
   // Every rule of the theme, so a selector that reaches the plates without

@@ -238,6 +238,8 @@ over a fully lit moon. Slice _k_ holds the pixels that light between step
 opacity: clamp(0, (12 / 48 - var(--gp-progress)) * 10000000, 1);
 ```
 
+The plates are also drawn **1/256px off the pixel grid** (`transform: translate(0.00390625px, 0.00390625px)` on the shared plate rule). 128 art pixels on a 220px square is 1.72 screen pixels each, which puts the centres of four screen columns and four rows exactly on the edge between two art pixels; there `image-rendering: pixelated` picks a side by the last bit of the browser's arithmetic, and in Obsidian whole columns of the moon flipped between repaints. The shift moves every centre off every edge at any size and nothing visible. A new pixel-art theme at a non-integer scale needs the same line (DESIGN.md entry 25).
+
 The threshold is written as a fraction, which is exact at a step, where a
 rounded decimal can leave a sliver. The slope is **10000000, not Pixel City's
 100**: a slice that fades over 1% of a session is half there for about 15 s of
@@ -245,8 +247,7 @@ every 31 s of a 25-minute focus, which would leave a mid-tone band under the
 text about half the time. Nor is 10000 enough, which is what 0.7.6 first had:
 the clock moves progress once a second, about 1/1500 of a 25-minute focus,
 and then rests, so a fade 1/10000 of a session wide is a seventh of a tick, and
-one step in seven rested inside it for a whole second: a sliver of grey pixels
-on the shadow's edge that came and went. At ×10000000 a rest inside the fade is
+one step in seven rested inside it, part-switched, for a whole second. At ×10000000 a rest inside the fade is
 one step in several thousand, and a browser's own arithmetic is no finer. The star waves keep the soft ×100 ramp: they lie in the dark
 sky, where a half-faded star cannot hurt the text.
 

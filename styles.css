@@ -3991,6 +3991,14 @@ body {
   height: 100%;
   object-fit: cover;
   image-rendering: pixelated; /* 128px art on a larger square: hard pixels, no blur */
+  /* 128 art pixels across a 220px square is 1.72 screen pixels each, so the
+     centres of four screen columns and four rows lie EXACTLY on the edge
+     between two art pixels. Which of the two such a pixel shows is decided by
+     the last bit of the browser's arithmetic, and it changed from one repaint
+     to the next: whole columns of the moon flipping on their own (measured in
+     Obsidian, 15 frames in 60). 1/256px moves every centre off every edge, at
+     any size, and moves nothing anyone can see. Do not round it to 0. */
+  transform: translate(0.00390625px, 0.00390625px);
   z-index: 1; /* above the shape's base colour */
   pointer-events: none;
   user-select: none;

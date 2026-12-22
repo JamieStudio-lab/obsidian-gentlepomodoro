@@ -805,8 +805,7 @@ the ×100 every other plate uses (entry 11, and this theme's own stars) makes ea
 band lies under the text, where `difference` has no contrast to give. The rules are generated
 (`art/moon-phases/plates/rules.css`, pasted whole), and the slope is pinned as a number. Do not
 round it down to 10000 either: progress moves once a second and rests, and at 10000 one step in
-seven rested half-switched for a second, grey pixels flickering on the shadow's edge (a test ticks
-whole sessions second by second).
+seven rested part-switched for a second (a test ticks whole sessions second by second).
 
 ### 23. `art/moon-phases/factory.js` is never tidied.
 
@@ -824,6 +823,17 @@ should be behind. That guard is about the music frame's window: with music off i
 window, so a panel opened in a pop-out and moved to the main window returns there, and the main
 document would never get the face. `tests/moonPhasesFont.test.ts` and `tests/frameWindow.test.ts`
 hold the order.
+
+### 25. The Moon phases plates are shifted 1/256px, and that is not a rounding leftover.
+
+`.gp-theme-moon-phases .gp-moon-phases` carries `transform: translate(0.00390625px, 0.00390625px)`.
+It reads as a stray sub-pixel value to delete. Without it, 128 art pixels on a 220px square put the
+centres of four screen columns and four rows exactly on the edge between two art pixels, where
+`image-rendering: pixelated` picks a side by the last bit of the browser's arithmetic: in Obsidian
+whole columns of the moon flipped from one repaint to the next (15 frames in 60, none with the
+shift). 1/256px is the one value that is off every edge at every size at 1x; a "rounder" 0.25px or
+1/64px lands back on edges at other sizes. Any future pixel-art theme at a non-integer scale needs
+the same. The value and the arithmetic are pinned in `tests/moonPhasesArt.test.ts`.
 
 ## Build
 
