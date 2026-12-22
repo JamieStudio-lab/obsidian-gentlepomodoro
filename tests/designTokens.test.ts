@@ -367,7 +367,9 @@ describe("theme independence", () => {
   // still takes two pre-computed opacities from the view instead.
   it("moves the Pixel City plates on --gp-progress and on nothing else", () => {
     expect(pixelCity).toMatch(/var\(--gp-progress\)/);
-    expect(pixelCity.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/transition/);
+    const eased = pixelCity.replace(/\/\*[\s\S]*?\*\//g, "").match(/transition[\w-]*\s*:[^;]*;/g);
+    // Switching the shared ease off is not a second one.
+    expect([...new Set(eased)]).toEqual(["transition: none;"]);
   });
 
   // A theme-scoped animation selector out-specifies the shared reduced-motion
@@ -657,6 +659,15 @@ describe("raw values outside the scale", () => {
             // the theme's --gp-shadow-rgb, which only resolves inside the theme.
             "--gp-elev-rest",
             "--gp-elev-lift",
+            // Pixel City's moves (0.7.7): registered integers worked out on
+            // .gp-timer-shape, where --gp-progress resolves, or per plate.
+            "--gp-city-sun-x",
+            "--gp-city-sun-y",
+            "--gp-city-cloud-a-x",
+            "--gp-city-cloud-b-x",
+            "--gp-city-x",
+            "--gp-city-y",
+            "--gp-city-nudge",
             // The status bar's dark accents (restated on .theme-dark
             // .gp-status) and the three it derives from Obsidian's palette,
             // declared on the item because that palette resolves on <body>.

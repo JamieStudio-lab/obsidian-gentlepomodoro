@@ -1,93 +1,81 @@
 # Pixel City — the artwork
 
-The plates behind the **Pixel City** timer theme, and the script that
-draws them.
+The pictures behind the **Pixel city** timer theme, and the script that cuts
+them. Rooftops from first light to midnight: the sun climbs and sets behind the
+city, the sky turns from pink to blue to orange to navy, windows and string
+lights come on, and the moon rises. A break runs the same day backwards.
 
-| Path         | What it is                                                                                                              |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `skyline.py` | The design: sky ramps, the two planes of buildings, the cat, the window grid, the stars. Run it to redraw.              |
-| `pixlib.py`  | A small strict toolkit: palette-indexed canvas, ordered dither, indexed-PNG output, the timeline preview.               |
-| `plates/`    | The output the plugin ships — sixteen 128×128 indexed PNGs, about 6.7 KB — plus `preview.png`, a strip of the timeline. |
+| Path         | What it is                                                                                                             |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `journey.js` | The colours of the day: sixteen skies, and how the light falls on the city at each hour.                               |
+| `scene.js`   | The drawing: every building, window, cloud, bird, cat and piece of washing, and when each one shows or where it moves. |
+| `render.mjs` | Runs the two and cuts the picture into plates, with the CSS rules that put them back together.                         |
+| `plates/`    | The output: 112 plates the plugin ships (about 58 KB), and two files it does not ship (see below).                     |
 
-Everything is MIT with the rest of the plugin. The palette is
-[Endesga 32](https://lospec.com/palette-list/endesga-32) by Endesga (palettes
-are not copyrightable; the credit is a courtesy).
+Everything is MIT with the rest of the plugin. `scene.js` and `journey.js` are
+the drawing the maintainer approved, in a dense style of their own; prettier is
+told to leave them alone.
 
 ## The plates
 
-In stacking order, bottom first. All 128×128, every pixel an Endesga 32 index.
+114 pictures in 112 files (two pairs are the same picture), all 128×128 and
+indexed. In stacking order, bottom first:
 
-| File            | Layer                  | Moves on `--gp-progress` as                                   |
-| --------------- | ---------------------- | ------------------------------------------------------------- |
-| `sky-1.png`     | day                    | the base; always fully opaque                                 |
-| `sky-2..8.png`  | late day → night       | plate _k_ rises over the (*k*−1)th seventh of the arc         |
-| `stars.png`     | stars, transparent     | fades in from 65% to 100%                                     |
-| `buildings.png` | both planes, the cat   | static — the one layer that never changes, so it never ghosts |
-| `windows-1..6`  | lit panes, transparent | wave _j_ eases on at 40% + (*j*−1)·8%, over 1% of the arc     |
+- the sky (16), the stars, the sun, the moon, the birds;
+- two clouds, recoloured with the sky (12 and 11);
+- the city (13), the sun's glint on glass, the lit windows;
+- chimney smoke, the washing, the string lights, the pigeons, the cat.
 
-The same numbers live in `pixlib.py` (which previews them) and in the
-Pixel City block of `styles.css` (which runs them). Change both.
+A picture that changes colour is a series: each fades in over the one before,
+which goes out only once it is covered. A picture that moves is drawn by the
+top left of its plate, two pixels in, and CSS carries the whole plate: a small
+image placed by percentages is snapped to whole screen pixels and leaves the
+art grid, and with no margin the browser softens the picture's own first row.
 
-## Redrawing
+Also in `plates/`, for development only:
 
-Needs Python 3.9+ and Pillow (`pip install pillow`).
+- `rules.css`: every opacity and position rule, pasted whole into the Pixel
+  City block of `styles.css`.
+- `manifest.json`: the layer list and the slope of the switches. The tests read
+  it.
 
-```bash
-cd art/pixel-city && python3 skyline.py
-```
+[pixelCityArt.ts](../../pixelCityArt.ts) in the repo root is written by the
+same run. Do not edit it.
 
-That rewrites `plates/` and prints the checks. `validate: []` is the only
-acceptable output: the checks cover opacity of the sky plates, every lit pane
-sitting on a building, the clock band (rows 24–70) holding only sky, the
-centre dip, the edge margins, the corner clip, the star spacing, the height
-ceilings and the cat's backdrop.
+## Rendering
 
-To try a different arrangement of buildings without touching the design file:
-
-```bash
-python3 skyline.py --layout my-layout.py --out /tmp/try
-```
-
-where `my-layout.py` defines `FAR`, `NEAR`, `CAT_X` and `CAT_ROOF` in the
-shape `skyline.py` uses. The winning arrangement is copied back inline.
-
-After a redraw, run the plugin's tests and build from the repo root:
+Needs Node and the repo's own packages (`npm install`). From the repo root:
 
 ```bash
-npm test && npm run build
+node art/pixel-city/render.mjs
 ```
 
-`tests/pixelCityArt.test.ts` holds every plate to 128×128, to **indexed** colour
-(IHDR colour type 3 — an RGB or RGBA export is a different file type, and only
-the type check can catch it) and the set under a byte budget (1 KB a plate,
-10 KB together; the set is about 6.7 KB). Do not pad the palette to 256
-entries — that alone was 60% of each plate's bytes in the first cut.
+Then paste `plates/rules.css` over the generated rules at the end of the Pixel
+City block in `styles.css`, and run `npm test && npm run build`. To try
+something without touching the committed plates, give it another folder:
 
-## Editing by hand
+```bash
+node art/pixel-city/render.mjs /tmp/city
+```
 
-The PNGs are indexed, so they open in Aseprite with the palette intact. Rules
-that keep an edit shippable:
+A re-render on another machine can write different bytes for the same pixels
+(the compression differs between versions of Node), so the tests compare
+pixels.
 
-- Keep the size (128×128) and the palette. Add no colours.
-- Keep `buildings.png` identical across every other layer's intent: the sky
-  plates cross-fade and the windows switch on **over** it, so a window pane
-  must still sit on a building pixel, and the far (slate) plane must stay
-  where the near (ink) plane leaves it visible.
-- Sky plates: same dot pattern on all eight (same dither matrix, anchored to
-  the canvas), or a half-faded pair shows two patterns instead of one blend.
-  Nothing pale above row 92 — the clock text sits there.
-- Keep lit pixels out of the corner arcs (24 px radius — the 35px clip is 22
-  source pixels at the 200px desktop floor; the 150px compact square may cut
-  a corner pane, accepted) and 4 px in from the left and right edges.
-- Export as indexed PNG, 100% scale, one file per layer, same names.
+`tests/pixelCityArt.test.ts` puts the panel together from `styles.css` and the
+plates at 101 moments and compares every pixel with what the drawing draws. It
+also checks the size of the set, that white text stays readable all session,
+that the sky changes in every tenth of it, and that nothing shows half-switched.
 
-Then `npm test && npm run build`, and reload the plugin.
+## Rules for a change
 
-## Where the design came from
+- The clock sits over the middle of the square. Nothing pale may stand still
+  there; the contrast test says where.
+- Whatever would look wrong running backwards (birds, smoke) is hidden on a
+  break: `FOCUS_ONLY` in `render.mjs`.
+- Keep the set under the test's budget: every byte is shipped to every device.
 
-Six candidate skylines were generated with this toolkit and ranked by a judge
-panel; the user merged two of them (Soft Dusk's buildings and cat, Lofi Cozy's
-window grid and sky colours), then asked for the light bands moved below the
-clock, more in-between plates for gentler change, and finally two planes of
-buildings a little shorter — the arrangement chosen from four generated
-layouts. Every step is a number in `skyline.py`.
+## Before 0.7.7
+
+The first Pixel City (0.6.2) was a skyline drawn by two Python scripts on the
+Endesga 32 palette. It is in the repository's history, at tag 0.7.6.

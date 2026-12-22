@@ -4,6 +4,38 @@ All notable changes to **Gentle Pomodoro** are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.7] — 2026-12-22
+
+**Pixel city, redrawn: one whole day over the rooftops as you focus.**
+
+### Changed
+
+- **The Pixel city theme has new artwork.** A focus now runs from dawn to
+  midnight, and the colour changes far more than before: a pink dawn, a blue
+  noon, an orange sunset, a violet dusk, a navy night.
+  - The sun crosses the sky and sets behind the city, clouds drift, and the
+    moon rises. Windows and string lights come on as it gets dark. Birds pass,
+    a chimney smokes, the washing comes in, and a cat moves about the roof.
+  - A break runs the same day backwards, from night to dawn, without the birds
+    and the smoke.
+  - The timer text is in the pixel font that Moon phases uses, in plain white.
+  - The day/night badge is hidden in this theme: the sun and the moon show the
+    same thing.
+  - In overtime after a break the clock is white instead of red, so it reads
+    against the dawn. After a focus it is still red.
+  - If you use Pixel city, you get the new artwork on update. The other themes
+    look as they did.
+- **Pixel city uses less processor time while the timer runs**: about a fifth
+  less than the old artwork in a 25-minute focus, and a little less in a
+  5-minute break, measured on one Mac.
+
+### Fixed
+
+- Skipping between a focus and a break of the same length, with the timer
+  stopped, left the picture at the wrong end of the day until you pressed
+  Start. Adding five minutes and then pressing Reset could do the same. This
+  could happen in every theme.
+
 ## [0.7.6] — 2026-12-22
 
 **A fifth theme, Moon phases: a silver pixel-art moon that fills as you focus.**

@@ -102,7 +102,7 @@ so an over-wide row loses content off **both** ends with no way to scroll back. 
 caps.
 
 **Ink is a theme's business.** The four pieces of text on the artwork read `--gp-ink*` slots that each
-theme declares for itself. Classic, Frosted Glass and Pixel City declare identical values — they are
+theme declares for itself. Classic and Frosted Glass declare identical values — they are
 not sharing a default, they independently chose the same one, which is what independence costs and
 is the point. Frosted Glass 2 is the first theme to use the slots as intended: in LIGHT mode its
 label and end time are full white and its two shadows are a tight plum edge plus a soft plum halo,
@@ -110,11 +110,12 @@ because white over its pinks and lavenders measured about 2.3:1 at worst while t
 and those two lines are the only text on the square. Its dark block restates the shared values.
 `--gp-scrim-alpha` drives `.gp-timer-shape::after`, a veil between artwork and text; it is the only
 lever that makes an arbitrary supplied picture safe for white text, and it is a pseudo-element so
-it needs no DOM node and no place in the artwork switch. Classic and both frosted themes set it to
-0; Pixel City (0.6.2) is its first user, at 0.10 — a bitmap cannot be retuned per Obsidian theme
-the way a gradient can, so the plates keep every pale band out of the clock zone and the veil
-carries the rest. Moon phases (0.7.6) sets every ink to opaque white and both ink shadows to
-`none`, because its text is blended with the art, and sets the scrim to 0.
+it needs no DOM node and no place in the artwork switch. Every shipped theme sets it to 0 since
+0.7.7: Pixel City was its one user, at 0.10, until its art was redrawn so that white text reads at
+every moment without it (a test measures that). Pixel City's inks are opaque white, and its overtime
+ink is white after a break, where overtime stands on a pink dawn and red measured too low. Moon
+phases (0.7.6) sets every ink to opaque white and both ink shadows to `none`, because its text is
+blended with the art.
 
 **The frosted themes are the ones whose legibility is not fully token-driven.** Their
 orb-and-lobe-desaturation rules fix a _text_ problem by mutating _artwork_ — dropping `saturate()` on
@@ -453,18 +454,20 @@ Suites such as `designTokens` (tokens, theme independence, focus rings, the CSS/
 `pixelCityArt` and `moonPhasesArt` (the plates, their selectors, the build config) read
 `styles.css` as text, and they can
 tell you a name is wrong, a token is dead, or a rule is missing. None can tell you a colour is
-unreadable or a layout is broken. That verification is a computed-style diff plus a human opening
+unreadable or a layout is broken as painted (`pixelCityArt` measures white text against the plates it
+puts together itself, which is still not the screen). That verification is a computed-style diff plus a human opening
 Obsidian — and about half the rules here engage on only one platform or in one theme, so a desktop
 check proves very little. `styles.css` is not in `.prettierignore` and CI runs `format:check`, so a
 hand-formatted token block fails the build on whitespace alone.
 
 ### 11. Bitmap plates move on `--gp-progress` alone, and the pulse opt-out excludes overtime.
 
-Pixel City's sixteen plates are `<img>` nodes whose opacity is a `clamp()` of
+Pixel City's 114 plates are `<img>` nodes whose opacity and place are `clamp()`s of
 `--gp-progress` and **nothing else**: no `transition` on any plate, because the scalar is already
-eased 0.8s on `.gp-timer-visual` and a second ease doubles every skip and reset. A window "switch"
-is a ramp steep enough to be one (`* 100`, i.e. over 1% of the session), since a computed value has
-no step function. The theme replaces the 1.03× size pulse — which resamples a bitmap every frame
+eased 0.8s on `.gp-timer-visual` and a second ease doubles every skip and reset. A "switch" (the
+cat, the washing, the birds, a covered plate going out) is a ramp steep enough to be one
+(`* 10000000`, entry 22), since a computed value has no step function; the windows and the string
+lights fade over about 1% of the session on purpose. The theme replaces the 1.03× size pulse — which resamples a bitmap every frame
 and shimmers on a pixel grid — with the shadow-only breath by `animation-name` alone, scoped
 `.gp-state-running:not(.gp-state-overtime)` inside `prefers-reduced-motion: no-preference`.
 Both guards are for bugs that shipped in-branch: overtime is still "running", and a theme-scoped
@@ -800,7 +803,7 @@ inks are opaque white with no shadow: a "softer" alpha or a shadow is blended as
 ### 22. A shadow slice's slope is 10000000, and that is not a typo for 100.
 
 Moon phases' 48 slices are `clamp(0, (k / 48 - var(--gp-progress)) * 10000000, 1)`. Softening it to
-the ×100 every other plate uses (entry 11, and this theme's own stars) makes each slice fade over
+the ×100 this theme's own stars use makes each slice fade over
 1% of a session, about 15 s of every 31 s of a 25-minute focus, so for half the session a mid-tone
 band lies under the text, where `difference` has no contrast to give. The rules are generated
 (`art/moon-phases/plates/rules.css`, pasted whole), and the slope is pinned as a number. Do not
@@ -834,8 +837,26 @@ centres of four screen columns and four rows exactly on the edge between two art
 whole columns of the moon flipped from one repaint to the next (15 frames in 60, none with the
 shift). 1/256 of a DEVICE pixel is off every edge at every whole-pixel size; a "rounder" 0.25px or
 1/64px lands back on edges at other sizes, and so does 1/256 of a CSS pixel at 2x on odd device
-sizes, which is what the two density rules are for: they are not duplicates to merge. Any future pixel-art theme at a non-integer scale needs
-the same. The value and the arithmetic are pinned in `tests/moonPhasesArt.test.ts`.
+sizes, which is what the two density rules are for: they are not duplicates to merge. Any future
+pixel-art theme at a non-integer scale needs the same. The value and the arithmetic are pinned in
+`tests/moonPhasesArt.test.ts`. Pixel City adds the same shift to every plate's move, as
+`--gp-city-nudge` (`tests/pixelCityArt.test.ts`).
+
+### 26. Pixel City's moves are registered integers on full plates, and only its jumps are eased.
+
+Six things in that block read as waste or as slips. **The six `@property --gp-city-*` rules** make each move a
+whole number of art pixels; unregistered, the same `calc()` is a fraction and the sun slides between
+pixels. **A 128×128 plate for a bird of a few pixels**: a small image placed by percentages is
+snapped to whole screen pixels and leaves the grid. **The two clear pixels** before a moving picture
+(`MARGIN` in `render.mjs`): the browser softens the outer row of what it moves by part of a pixel, so
+without them the moon's rim turned grey. **`.gp-timer-visual.gp-progress-tick { transition: none }`**:
+the shared ease on `--gp-progress` restarts on every tick and made every frame of it recompute 114
+rules; without this rule the timer used about twice the processor time. `ProgressPace` decides what
+is a tick, so Skip and Reset still sweep. **The `, 0` in `var(--gp-city-x, 0)`**: iOS before 16.4 has
+no `@property`, and there a plate that sets only one axis would lose its whole transform. **A series
+rule's second factor** switches a plate off only once the next one is fully opaque: two half-faded
+plates let the background through. (Birds and smoke are hidden on a break because they are what
+reads wrong backwards; see THEMES.md, Moving pictures.) The generated rules (`plates/rules.css`) are pasted whole.
 
 ## Build
 
@@ -844,7 +865,7 @@ and `npm run build` does not. Before 0.6.0 both shared one config and the releas
 it: 1,217,205 of 1,938,425 bytes, 63% of every download.
 
 `@rollup/plugin-url` inlines `**/*.mp3`, since 0.6.2 `**/*.png` and since 0.7.6 `**/*.woff2` as
-data URLs with no size limit: the audio cues, both themes' plates and the Moon phases font ship
+data URLs with no size limit: the audio cues, both pixel themes' plates and their font ship
 inside `main.js` because nothing else does. Keep raster art indexed and at source resolution; the
 plate tests budget it.
 

@@ -10,3 +10,6 @@ tests/fixtures/dataview
 .superpowers
 # The approved Moon Phases drawing, kept byte for byte (tests/moonPhasesArt.test.ts)
 art/moon-phases/factory.js
+# The approved Pixel City drawing, kept as it was approved (tests/pixelCityArt.test.ts)
+art/pixel-city/scene.js
+art/pixel-city/journey.js

@@ -36,9 +36,10 @@ function chunk(type, body) {
  * @param {number} width
  * @param {number} height
  * @param {Uint8Array} rgba
+ * @param {number} [strategy] how to deflate; the default gives the same bytes on any machine
  * @returns {Buffer}
  */
-export function encodeIndexed(width, height, rgba) {
+export function encodeIndexed(width, height, rgba, strategy = constants.Z_RLE) {
   if (rgba.length !== width * height * 4) throw new Error("rgba does not match width x height");
   const CLEAR = -1;
   const keys = new Array(width * height);
@@ -81,7 +82,7 @@ export function encodeIndexed(width, height, rgba) {
     // Z_RLE, not the default strategy: the default finds its matches through a
     // hash that Node's zlib computes with CPU instructions, so its output may
     // differ between a Mac and CI. Run-length matching uses no hash.
-    chunk("IDAT", deflateSync(raw, { level: 9, strategy: constants.Z_RLE })),
+    chunk("IDAT", deflateSync(raw, { level: 9, strategy })),
     chunk("IEND", Buffer.alloc(0)),
   ]);
 }

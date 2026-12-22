@@ -2,7 +2,7 @@
 
 A calm Pomodoro timer for Obsidian. Instead of a ticking clock, a picture changes slowly as you focus, from day to night in most themes and from crescent to full moon in Moon phases. Link a session to a task from the Tasks plugin, and keep a daily log you can read with Dataview.
 
-> **v0.7.6 (beta).** In the Obsidian [Community Plugins catalog](https://obsidian.md/plugins?id=gentle-pomo). See [Install](#install).
+> **v0.7.7 (beta).** In the Obsidian [Community Plugins catalog](https://obsidian.md/plugins?id=gentle-pomo). See [Install](#install).
 
 ## Features
 
@@ -12,7 +12,7 @@ A calm Pomodoro timer for Obsidian. Instead of a ticking clock, a picture change
   - **Classic**: a day → dusk → night gradient.
   - **Frosted glass**: colour orbs drifting behind a frosted pane.
   - **Frosted glass 2**: the same, drawn as glass with a lit rim.
-  - **Pixel city**: a pixel-art city whose windows light up as night falls.
+  - **Pixel city**: pixel-art rooftops from dawn to midnight. The sun crosses the sky, the colours turn with it, and the windows light up as night falls.
   - **Moon phases**: a pixel-art silver moon that fills as you focus and empties on a break, with timer text that stays readable across the shadow.
 - A focus session runs from day to night; a break runs back toward day. Moon phases stays at night: there the moon tells you.
 - **No ticking countdown.** The time is hidden while a session runs. Hover the timer to see it, or tap it on a phone.
@@ -115,16 +115,16 @@ Or open the [catalog page](https://obsidian.md/plugins?id=gentle-pomo).
 
 On Obsidian 1.13 and later, the settings open on a list of pages, each showing its current value. Obsidian's settings search finds any setting inside them. On older versions, the same settings are on one page, in the same order.
 
-| Page                                                            | What's on it                                                                                                                                                                                                                                        |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Timer**                                                       | Auto-open on startup; theme, day/night indicator (hidden in Moon phases, where the moon is the indicator) and estimated end time; long break length (15 min) and focus sessions before a long break (4); daily focus goal (120 min) and its notice. |
-| **Status bar** (computers)                                      | Show in status bar, which time it shows, and today's total as text.                                                                                                                                                                                 |
-| **Sounds and notifications** (**Sounds** on phones and tablets) | **Timer sounds** and **Music sound**, to mute either. For the end of focus and of a break: which sound, whether it plays when time is up, whether the next session starts by itself, and a line saying what will happen. Notifications.             |
-| **Music**                                                       | Three links and their names, show music player, loop, resume where you left off.                                                                                                                                                                    |
-| **Daily log**                                                   | Log folder, day starts at, task switch, ask about long sessions, this device's name. Buttons: Open today's log, Check log, Convert old log lines, Refresh task names, Export sessions.                                                              |
-| **Focus note**                                                  | **Offer a focus note**, **Show “Last time” under the task**, and a button that opens the card for the last session (or, during a focus, for that focus).                                                                                            |
-| **Log tables**                                                  | See [Log tables](#log-tables).                                                                                                                                                                                                                      |
-| **Tasks**                                                       | Where to find tasks, tasks folder, show task picker, how many days ahead; the 🍅 count, the ⏱️ focus time and their tools.                                                                                                                          |
+| Page                                                            | What's on it                                                                                                                                                                                                                                                          |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Timer**                                                       | Auto-open on startup; theme, day/night indicator (hidden in Pixel city and Moon phases, where the picture is the indicator) and estimated end time; long break length (15 min) and focus sessions before a long break (4); daily focus goal (120 min) and its notice. |
+| **Status bar** (computers)                                      | Show in status bar, which time it shows, and today's total as text.                                                                                                                                                                                                   |
+| **Sounds and notifications** (**Sounds** on phones and tablets) | **Timer sounds** and **Music sound**, to mute either. For the end of focus and of a break: which sound, whether it plays when time is up, whether the next session starts by itself, and a line saying what will happen. Notifications.                               |
+| **Music**                                                       | Three links and their names, show music player, loop, resume where you left off.                                                                                                                                                                                      |
+| **Daily log**                                                   | Log folder, day starts at, task switch, ask about long sessions, this device's name. Buttons: Open today's log, Check log, Convert old log lines, Refresh task names, Export sessions.                                                                                |
+| **Focus note**                                                  | **Offer a focus note**, **Show “Last time” under the task**, and a button that opens the card for the last session (or, during a focus, for that focus).                                                                                                              |
+| **Log tables**                                                  | See [Log tables](#log-tables).                                                                                                                                                                                                                                        |
+| **Tasks**                                                       | Where to find tasks, tasks folder, show task picker, how many days ahead; the 🍅 count, the ⏱️ focus time and their tools.                                                                                                                                            |
 
 A warning sign on **Music** means a link that isn't a YouTube link. On **Daily log**, it means a folder the log's tools can't use, such as the vault's top level. On **Focus note**, it means the note is on but no log folder is set, so notes have nowhere to go.
 
@@ -406,9 +406,9 @@ CI runs typecheck, lint, format check, tests and build on pushes and pull reques
 - **Ding sound** — [Universfield](https://pixabay.com/users/universfield-28281460/) via [Pixabay](https://pixabay.com/sound-effects/).
 - **Bell sounds** — [freesound_community](https://pixabay.com/users/freesound_community-46691455/) via [Pixabay](https://pixabay.com/sound-effects/).
 - **War drum** — [freesound_community](https://pixabay.com/users/freesound_community-46691455/) via [Pixabay](https://pixabay.com/sound-effects/).
-- **Pixel City artwork** — drawn by this repository's own script ([art/pixel-city/](art/pixel-city/)), MIT like the rest of the plugin. Palette: [Endesga 32](https://lospec.com/palette-list/endesga-32) by Endesga.
+- **Pixel City artwork** — drawn by this repository's own script ([art/pixel-city/](art/pixel-city/)), MIT like the rest of the plugin.
 - **Moon phases artwork** — drawn by this repository's own script ([art/moon-phases/](art/moon-phases/)), MIT like the rest of the plugin.
-- **Pixelify Sans**, the Moon phases font — Copyright 2021 [The Pixelify Sans Project Authors](https://github.com/eifetx/Pixelify-Sans), [SIL Open Font License 1.1](art/fonts/pixelify-sans/OFL.txt). Shipped as a modified subset: digits of equal width and a redrawn 5.
+- **Pixelify Sans**, the font of Pixel city and Moon phases — Copyright 2021 [The Pixelify Sans Project Authors](https://github.com/eifetx/Pixelify-Sans), [SIL Open Font License 1.1](art/fonts/pixelify-sans/OFL.txt). Shipped as a modified subset: digits of equal width and a redrawn 5.
 
 ## AI disclaimer
 

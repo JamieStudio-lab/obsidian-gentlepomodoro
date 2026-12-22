@@ -1,6 +1,7 @@
 import { ItemView, Notice, Platform, WorkspaceLeaf, setIcon } from "obsidian";
 import type { TAbstractFile } from "obsidian";
 import { THEME_IDS, resolveTheme, themeClass } from "./themes";
+import { ProgressPace } from "./progressPace";
 import { MOON_PHASES_LAYERS } from "./moonPhasesArt";
 import { registerMoonFont } from "./moonPhasesFont";
 import { PIXEL_CITY_LAYERS } from "./pixelCityArt";
@@ -242,14 +243,15 @@ export class GentlePomoView extends ItemView {
   private readonly frameWindow: FrameWindow;
   private windowMigratedOn = false;
 
+  private readonly progressPace = new ProgressPace();
   private timerListener: TimerListener | null = null;
   private lastState: TimerState | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private peekTimeout: number | null = null;
-  // Last countdown string rendered; used to skip the ~20Hz text/gradient writes on
+  // Mode, length and countdown string last rendered; used to skip the ~20Hz text/gradient writes on
   // ticks where the displayed second didn't change (avoids iPhone backdrop flicker).
-  private lastTimeText: string | null = null;
-  // Last end-time string rendered; gates the ~once/minute DOM write (mirrors lastTimeText).
+  private lastSecond: string | null = null;
+  // Last end-time string rendered; gates the ~once/minute DOM write (mirrors lastSecond).
   private lastEndText: string | null = null;
   // Music reconciliation guards (same write-guard family). lastMusicKey gates the
   // whole (toggle, url) reconcile to actual changes (panelChangedWindows clears
@@ -438,8 +440,8 @@ export class GentlePomoView extends ItemView {
     this.timerShape.createDiv("gp-art gp-glass-pane");
     this.timerShape.createDiv("gp-art gp-glass-highlight");
 
-    // Pixel City: the bitmap plates (pixelCityArt.ts), bundled as data
-    // URLs. Real <img> elements rather than background-images, so no style is
+    // Pixel City: 114 bitmap plates (pixelCityArt.ts, generated), bundled as
+    // data URLs. Real <img> elements rather than background-images, so no style is
     // written from TypeScript and styles.css carries no base64. Hidden with
     // the rest of the artwork until the theme block shows them.
     for (const layer of PIXEL_CITY_LAYERS) {
@@ -1078,8 +1080,11 @@ export class GentlePomoView extends ItemView {
       // and the gradient CSS variables on every tick makes the frosted-glass
       // backdrop-filter re-blur ~20×/sec, which flickers on iPhone. Gate those writes
       // on the second actually changing; the 0.8s CSS transitions bridge the steps.
-      if (timeText !== this.lastTimeText) {
-        this.lastTimeText = timeText;
+      // With the mode and the length: a Skip between two sessions of one length,
+      // or a Reset after +5, can keep the text and move the artwork.
+      const second = `${state.mode} ${state.totalMs} ${timeText}`;
+      if (second !== this.lastSecond) {
+        this.lastSecond = second;
 
         this.timeLabel.setText(timeText);
         if (isOvertime) {
@@ -1111,6 +1116,10 @@ export class GentlePomoView extends ItemView {
         // Consumed by frosted-glass orb color-mix() in styles.css. Uses skyPhase
         // (not raw progress) so orbs warm→cool on focus and cool→warm on break,
         // matching the classic theme's narrative arc.
+        // An ordinary tick moves this by a fraction nobody can see, yet easing
+        // it recalculates every picture's rule on each of the next 48 frames.
+        // Marked, so a theme that is made of pictures can ease the jumps only.
+        visual.toggleClass("gp-progress-tick", this.progressPace.isTick(phase, Date.now()));
         visual.style.setProperty("--gp-progress", phase.toString());
       }
     };
