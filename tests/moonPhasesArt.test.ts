@@ -579,13 +579,45 @@ describe("agreement with the stylesheet and the build", () => {
   // naming one (`.gp-timer-shape img`) is caught too.
   const reducedMotion = "@media (prefers-reduced-motion: reduce)";
   const stillSelector = ".gp-theme-moon-phases .gp-timer-visual";
+  const scanSelector = ".gp-theme-moon-phases .gp-timer-time";
   const isStill = (r: (typeof rules)[number]): boolean =>
     r.sel === stillSelector && r.context.join() === reducedMotion;
 
   it("puts no transition on any plate, or anywhere else in the theme", () => {
     const own = rules.filter((r) => namesClass(r.sel, "gp-theme-moon-phases"));
     expect(own.length).toBeGreaterThan(plateRules.length);
-    for (const r of own.filter((r) => !isStill(r))) expect(r.body, r.sel).not.toMatch(/transition/);
+    for (const r of own.filter((r) => !isStill(r) && r.sel !== scanSelector))
+      expect(r.body, r.sel).not.toMatch(/transition/);
+  });
+
+  // The clock's reveal: rows from the top, in steps, and only where motion is
+  // welcome. Hidden by the clip and never by alpha, which the blend cannot take.
+  it("reveals the running clock in scan lines, by clip and not by opacity", () => {
+    const motion = "@media (prefers-reduced-motion: no-preference)";
+    const scan = rules.filter((r) => r.sel === scanSelector);
+    expect(scan.length).toBe(1);
+    expect(scan[0].context[0]).toBe(motion);
+    expect(scan[0].body).toMatch(
+      /transition:\s*clip-path 0\.4s steps\(8, end\),\s*color 0\.25s ease;/
+    );
+    expect(scan[0].body).not.toMatch(/opacity/);
+    const hidden = rules.filter((r) => r.sel === `${THEME} .gp-state-running .gp-timer-time`);
+    expect(hidden.length).toBe(1);
+    expect(hidden[0].context[0]).toBe(motion);
+    expect(hidden[0].body).toMatch(/opacity:\s*1;/);
+    expect(hidden[0].body).toMatch(/clip-path:\s*inset\(0 0 100% 0\);/);
+    for (const [sel, gate] of [
+      [`${THEME} .gp-timer-visual:hover .gp-timer-time`, "@media (hover: hover)"],
+      [
+        `${THEME} .gp-timer-visual.gp-peek .gp-timer-time`,
+        "@media (hover: none) and (pointer: coarse)",
+      ],
+    ]) {
+      const shown = rules.filter((r) => r.sel === sel);
+      expect(shown.length, sel).toBe(1);
+      expect(shown[0].context, sel).toEqual([motion, gate]);
+      expect(shown[0].body, sel).toMatch(/clip-path:\s*inset\(0 0 0 0\);/);
+    }
   });
 
   // The shared ease on --gp-progress would sweep the shadow's hard edge across

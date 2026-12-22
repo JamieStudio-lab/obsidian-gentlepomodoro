@@ -308,6 +308,16 @@ this theme than the shared sizes: a pixel face's digits at 12px are three or
 four pixels wide. The cost is the `(+1 day)` suffix, which at the 200px square
 reaches from source x 16 to 112, past the zone on both sides.
 
+**The clock's reveal.** In this theme the running clock is hidden by a clip,
+not by opacity, and comes in as scan lines: `clip-path` from
+`inset(0 0 100% 0)` to `inset(0 0 0 0)` in `0.4s steps(8, end)`, on hover or on
+the touch peek, and back up when the pointer leaves. A fade would pass through
+half-transparent text, which `difference` turns into a mid-tone; a clipped glyph
+is whole or absent. It is a transition, so nothing plays when the panel opens.
+All of it sits inside `prefers-reduced-motion: no-preference`; under reduced
+motion the shared opacity reveal stands. The overtime total keeps the shared
+reveal.
+
 **The font.** Pixelify Sans, SIL Open Font License 1.1, no Reserved Font Name
 ([OFL.txt](art/fonts/pixelify-sans/OFL.txt)). Cut to U+0020–007E by
 [subset.sh](art/fonts/pixelify-sans/subset.sh), which keeps the variable weight

@@ -4047,6 +4047,37 @@ body {
   font-size: clamp(1.6rem, 21cqi, 2.8rem);
 }
 
+/* The running clock arrives as scan lines: eight rows from the top, and back
+   up when the pointer leaves. The clock is hidden by the clip, never by alpha:
+   a half-faded glyph is a mid-tone, and `difference` has nothing to give it.
+   A transition, not an animation, so nothing plays when the panel opens.
+   Under reduced motion none of this applies and the shared reveal stands. */
+@media (prefers-reduced-motion: no-preference) {
+  .gp-theme-moon-phases .gp-timer-time {
+    clip-path: inset(0 0 0 0);
+    transition:
+      clip-path 0.4s steps(8, end),
+      color 0.25s ease;
+  }
+
+  .gp-theme-moon-phases .gp-state-running .gp-timer-time {
+    opacity: 1;
+    clip-path: inset(0 0 100% 0);
+  }
+
+  @media (hover: hover) {
+    .gp-theme-moon-phases .gp-timer-visual:hover .gp-timer-time {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+
+  @media (hover: none) and (pointer: coarse) {
+    .gp-theme-moon-phases .gp-timer-visual.gp-peek .gp-timer-time {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+}
+
 /* The two small lines, a step larger than the shared sizes. This is a pixel
    face: at the shared 12px its digits are three or four pixels wide, and "Ends
    15:30" is the only time on the square while a session runs. */
