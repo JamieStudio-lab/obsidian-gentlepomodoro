@@ -238,7 +238,7 @@ over a fully lit moon. Slice _k_ holds the pixels that light between step
 opacity: clamp(0, (12 / 48 - var(--gp-progress)) * 10000000, 1);
 ```
 
-The plates are also drawn **1/256px off the pixel grid** (`transform: translate(0.00390625px, 0.00390625px)` on the shared plate rule). 128 art pixels on a 220px square is 1.72 screen pixels each, which puts the centres of four screen columns and four rows exactly on the edge between two art pixels; there `image-rendering: pixelated` picks a side by the last bit of the browser's arithmetic, and in Obsidian whole columns of the moon flipped between repaints. The shift moves every centre off every edge at any size and nothing visible. A new pixel-art theme at a non-integer scale needs the same line (DESIGN.md entry 25).
+The plates are also drawn **1/256 of a device pixel off the pixel grid** (`transform: translate(calc(1px / 256), calc(1px / 256))` on the shared plate rule, and `1px / 512` from `1.5dppx` and `1px / 768` from `2.5dppx`, because 1/256 of a CSS pixel lands on an edge again at 2x on odd device sizes). 128 art pixels on a 220px square is 1.72 screen pixels each, which puts the centres of four screen columns and four rows exactly on the edge between two art pixels; there `image-rendering: pixelated` picks a side by the last bit of the browser's arithmetic, and in Obsidian whole columns of the moon flipped between repaints. The shift moves every centre off every edge at any size and nothing visible. A new pixel-art theme at a non-integer scale needs the same line (DESIGN.md entry 25).
 
 The threshold is written as a fraction, which is exact at a step, where a
 rounded decimal can leave a sliver. The slope is **10000000, not Pixel City's
@@ -292,12 +292,13 @@ shared `clamp(2rem, 26cqi, 3.5rem)`, so that `+99:59` stays inside the zone.
 
 **Known limits.** The zone is not guaranteed for:
 
-- the 150px compact square, where the small lines do not shrink and the text
-  reaches past the zone at top and bottom;
+- the 150px compact square, where the small lines shrink less than the square
+  does (the end time from 16px to 12.8px and the total from 17.6px to 15px,
+  while the square loses a quarter) and the text reaches past the zone;
 - a clock of 100 minutes or more (`120:00`, or overtime past `+99:59`), which
   reaches the limb and the sky;
-- the `(+1 day)` suffix on the end time. It measured inside at 200px with the
-  pixel face, but the zone was not set for it.
+- the `(+1 day)` suffix on the end time, which reaches past the zone on both
+  sides at the 200px square (see the small lines, below).
 
 Text past the zone lands on the sky or on the bolder detail near the limb.
 While it is blended it reads on the sky, and contrast drops on the detail. In
@@ -313,12 +314,17 @@ this theme than the shared sizes: a pixel face's digits at 12px are three or
 four pixels wide. The cost is the `(+1 day)` suffix, which at the 200px square
 reaches from source x 16 to 112, past the zone on both sides.
 
-**The clock's reveal.** In this theme the running clock is hidden by a clip,
-not by opacity, and comes in as scan lines: `clip-path` from
-`inset(0 0 100% 0)` to `inset(0 0 0 0)` in `0.4s steps(8, end)`, on hover or on
-the touch peek, and back up when the pointer leaves. A fade would pass through
-half-transparent text, which `difference` turns into a mid-tone; a clipped glyph
-is whole or absent. It is a transition, so nothing plays when the panel opens.
+**The clock's reveal.** In this theme the running clock comes in as scan
+lines: eight rows from the top in `0.4s steps(8, end)`, on hover or on the
+touch peek, and back up when the pointer leaves. The rows are the clock's own
+box: `overflow: hidden` with `max-height` stepping between `0` and `1em`, and
+`margin-bottom` stepping the other way by the same amount, so nothing around
+it moves. It is not `clip-path`, which Obsidian's review flags. A fade would
+pass through half-transparent text, which `difference` turns into a mid-tone,
+so opacity only switches: on at once when the clock is shown, off after the
+last row when it is hidden, and 0 at rest, so a change of theme mid-session
+finds the clock already hidden. These are transitions, so nothing plays when
+the panel opens.
 All of it sits inside `prefers-reduced-motion: no-preference`; under reduced
 motion the shared opacity reveal stands. The overtime total keeps the shared
 reveal.

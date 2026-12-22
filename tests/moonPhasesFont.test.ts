@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { logger } from "../logger";
-import { MOON_FONT_FAMILY, registerMoonFont } from "../moonPhasesFont";
+import { MOON_FONT_FAMILY, registerMoonFont, unregisterMoonFonts } from "../moonPhasesFont";
 import { namesClass, parseRules, stripComments } from "./cssRules";
 
 /**
@@ -22,6 +22,7 @@ const rules = parseRules(stripComments(text("styles.css")));
 function rule(selector: string): string {
   const found = rules.filter((r) => r.sel === selector);
   expect(found.length, `${selector} rules in styles.css`).toBe(1);
+  expect(found[0].context, `${selector}: the at-rules around it`).toEqual([]);
   return found[0].body;
 }
 
@@ -29,6 +30,7 @@ interface Metrics {
   digitAdvance: Record<string, Record<string, number>>;
   digitsKernedWithWhatFollows: string[];
   five: { points: number; box: Record<string, number> };
+  characters: string;
   copyright: string;
   licence: string;
   licenceUrl: string;
@@ -104,6 +106,33 @@ describe("the font file", () => {
   // The face's own 5 is its S with the upper bowl closed, so "15:30" read as
   // "18:30". redraw.py draws another, in the old one's box, and has to run on
   // the subset before tabular.py writes metrics.json from the finished file.
+  // Everything the square can say in English: a character the file lacks is
+  // drawn in the fallback face, two typefaces in one clock, and nothing fails.
+  it("holds Basic Latin whole, and so every character the timer writes", () => {
+    let basicLatin = "";
+    for (let c = 0x20; c <= 0x7e; c++) basicLatin += String.fromCharCode(c);
+    expect(metrics().characters).toBe(basicLatin);
+    for (const said of [
+      "+00:00",
+      "Focus",
+      "Break",
+      "Long break",
+      "Total: 1h 5m",
+      "Ends 12:30 PM (+1 day)",
+    ])
+      for (const ch of said) expect(metrics().characters, `"${ch}" of "${said}"`).toContain(ch);
+  });
+
+  // OFL 1.1, condition 2: each copy carries the copyright notice and the
+  // licence. A user's copy is main.js, and OFL.txt is not installed with it.
+  it("carries the whole licence in the module that carries the font", () => {
+    const source = text("moonPhasesFont.ts").replace(/^ \* ?/gm, "");
+    const lines = readFileSync(resolve(fontDir, "OFL.txt"), "utf8").split(/\r?\n/);
+    expect(lines.length).toBeGreaterThan(80);
+    for (const line of lines.filter((l) => l.trim() !== ""))
+      expect(source).toContain(line.trimEnd());
+  });
+
   it("ships the redrawn 5", () => {
     const script = readFileSync(resolve(fontDir, "subset.sh"), "utf8");
     const at = (name: string): number => script.indexOf(`"$dir/${name}" "$dir/GP-PixelifySans`);
@@ -205,6 +234,76 @@ describe("registerMoonFont", () => {
     expect(calls[0][1]).toMatch(/^url\(.+\)$/);
     expect(calls[0][2]).toEqual({ weight: "400 700" });
     expect(doc.fonts.size).toBe(1);
+  });
+});
+
+// document.fonts outlives the plugin, and the module starts empty each time
+// main.js runs again. Each test here loads a fresh copy of the module, as a
+// disable and enable does.
+describe("unregisterMoonFonts", () => {
+  const fresh = async (): Promise<typeof import("../moonPhasesFont")> => {
+    vi.resetModules();
+    return import("../moonPhasesFont");
+  };
+
+  it("takes back every face it added, from every document", async () => {
+    const font = await fresh();
+    const [one, two] = [fakeDoc(), fakeDoc()];
+    font.registerMoonFont(one, () => fakeFace());
+    font.registerMoonFont(two, () => fakeFace());
+    await settle();
+    expect([one.fonts.size, two.fonts.size]).toEqual([1, 1]);
+    font.unregisterMoonFonts();
+    expect([one.fonts.size, two.fonts.size]).toEqual([0, 0]);
+  });
+
+  it("five disables and enables leave one face, not five", async () => {
+    const doc = fakeDoc();
+    for (let load = 0; load < 5; load++) {
+      const font = await fresh();
+      font.registerMoonFont(doc, () => fakeFace());
+      await settle();
+      expect(doc.fonts.size, `load ${load + 1}`).toBe(1);
+      if (load < 4) font.unregisterMoonFonts();
+    }
+  });
+
+  it("a load that lands after unload adds nothing", async () => {
+    const font = await fresh();
+    const doc = fakeDoc();
+    font.registerMoonFont(doc, () => fakeFace());
+    font.unregisterMoonFonts();
+    await settle();
+    expect(doc.fonts.size).toBe(0);
+  });
+
+  it("a set that refuses does not throw, and the others are still emptied", async () => {
+    const font = await fresh();
+    const [closed, open] = [fakeDoc(), fakeDoc()];
+    font.registerMoonFont(closed, () => fakeFace());
+    font.registerMoonFont(open, () => fakeFace());
+    await settle();
+    closed.fonts.delete = () => {
+      throw new Error("the window is gone");
+    };
+    expect(() => font.unregisterMoonFonts()).not.toThrow();
+    expect(open.fonts.size).toBe(0);
+  });
+
+  it("is safe with nothing registered, and twice", () => {
+    expect(() => {
+      unregisterMoonFonts();
+      unregisterMoonFonts();
+    }).not.toThrow();
+  });
+
+  it("the plugin calls it when it unloads", () => {
+    const main = text("main.ts").replace(/\s+/g, " ");
+    expect(main).toContain('import { unregisterMoonFonts } from "./moonPhasesFont";');
+    const unload =
+      /override onunload\(\) \{(.*?)\n?\} /.exec(main)?.[1] ??
+      main.slice(main.indexOf("override onunload()"));
+    expect(unload.slice(0, 1200)).toContain("unregisterMoonFonts();");
   });
 });
 

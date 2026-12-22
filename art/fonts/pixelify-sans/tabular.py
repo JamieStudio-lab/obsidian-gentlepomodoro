@@ -142,6 +142,7 @@ def metrics(font):
         "digitAdvance": advances,
         "digitsKernedWithWhatFollows": [d for d, g in names.items() if g in kerned],
         "five": outline(font, "5"),
+        "characters": "".join(chr(c) for c in sorted(font.getBestCmap())),
         "copyright": name.getDebugName(0),
         "licence": name.getDebugName(13),
         "licenceUrl": name.getDebugName(14),

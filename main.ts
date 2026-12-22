@@ -21,6 +21,7 @@ import {
 } from "./sessionGaps";
 import { GentlePomoSettingTab } from "./GentlePomoSettingTab";
 import { GentlePomoView } from "./GentlePomoView";
+import { unregisterMoonFonts } from "./moonPhasesFont";
 import {
   FocusTotalTracker,
   GoalNotice,
@@ -846,6 +847,8 @@ export default class GentlePomoPlugin extends Plugin {
     // And the work still awaited stops: the look for old log lines.
     this.unloaded = true;
     setTimeMarkerSource(() => false);
+    // document.fonts outlives the plugin: take the Moon phases face back out.
+    unregisterMoonFonts();
     // A session question answered after unload acted from this disposed
     // plugin, beside the reloaded one that asks again: two lines for one
     // session (F19). Closed, each answers as Esc does — the Stop is cancelled,

@@ -22,6 +22,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
     theme: the moon shows the same thing.
   - In overtime the text turns plain, with a red clock that is a little smaller
     than in other themes.
+  - While a session runs, the hidden clock appears in scan lines, row by row,
+    when you hover over the timer or tap it. With reduced motion on, it appears
+    without the effect.
   - In the small 150px timer, or with a clock of 100 minutes or more, some text
     may be harder to read.
 - **A pixel font for this theme only**:

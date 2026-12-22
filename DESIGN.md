@@ -826,13 +826,15 @@ hold the order.
 
 ### 25. The Moon phases plates are shifted 1/256px, and that is not a rounding leftover.
 
-`.gp-theme-moon-phases .gp-moon-phases` carries `transform: translate(0.00390625px, 0.00390625px)`.
+`.gp-theme-moon-phases .gp-moon-phases` carries `transform: translate(calc(1px / 256), calc(1px / 256))`,
+and two rules after it make that `1px / 512` from `1.5dppx` and `1px / 768` from `2.5dppx`.
 It reads as a stray sub-pixel value to delete. Without it, 128 art pixels on a 220px square put the
 centres of four screen columns and four rows exactly on the edge between two art pixels, where
 `image-rendering: pixelated` picks a side by the last bit of the browser's arithmetic: in Obsidian
 whole columns of the moon flipped from one repaint to the next (15 frames in 60, none with the
-shift). 1/256px is the one value that is off every edge at every size at 1x; a "rounder" 0.25px or
-1/64px lands back on edges at other sizes. Any future pixel-art theme at a non-integer scale needs
+shift). 1/256 of a DEVICE pixel is off every edge at every whole-pixel size; a "rounder" 0.25px or
+1/64px lands back on edges at other sizes, and so does 1/256 of a CSS pixel at 2x on odd device
+sizes, which is what the two density rules are for: they are not duplicates to merge. Any future pixel-art theme at a non-integer scale needs
 the same. The value and the arithmetic are pinned in `tests/moonPhasesArt.test.ts`.
 
 ## Build

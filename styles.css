@@ -3996,12 +3996,26 @@ body {
      between two art pixels. Which of the two such a pixel shows is decided by
      the last bit of the browser's arithmetic, and it changed from one repaint
      to the next: whole columns of the moon flipping on their own (measured in
-     Obsidian, 15 frames in 60). 1/256px moves every centre off every edge, at
-     any size, and moves nothing anyone can see. Do not round it to 0. */
-  transform: translate(0.00390625px, 0.00390625px);
+     Obsidian, 15 frames in 60). 1/256 of a DEVICE pixel moves every centre
+     off every edge at any size, and moves nothing anyone can see; the two
+     rules after this one keep it 1/256 of a device pixel at 2x and 3x, where
+     1/256 of a CSS pixel would land on an edge again. Do not round it to 0. */
+  transform: translate(calc(1px / 256), calc(1px / 256));
   z-index: 1; /* above the shape's base colour */
   pointer-events: none;
   user-select: none;
+}
+
+@media (min-resolution: 1.5dppx) {
+  .gp-theme-moon-phases .gp-moon-phases {
+    transform: translate(calc(1px / 512), calc(1px / 512));
+  }
+}
+
+@media (min-resolution: 2.5dppx) {
+  .gp-theme-moon-phases .gp-moon-phases {
+    transform: translate(calc(1px / 768), calc(1px / 768));
+  }
 }
 
 /* The blend goes on the CONTAINER. .gp-timer-content is a stacking context
@@ -4056,32 +4070,60 @@ body {
 }
 
 /* The running clock arrives as scan lines: eight rows from the top, and back
-   up when the pointer leaves. The clock is hidden by the clip, never by alpha:
-   a half-faded glyph is a mid-tone, and `difference` has nothing to give it.
-   A transition, not an animation, so nothing plays when the panel opens.
+   up when the pointer leaves. The rows are the clock's own box growing, with
+   its bottom margin giving back what the box takes, so nothing around it
+   moves. Not `clip-path`: Obsidian's review flags it (DESIGN.md entry 4).
+   Alpha is never part-way, because a half-faded glyph is a mid-tone and
+   `difference` has nothing to give it: opacity only switches, at once when the
+   clock is shown and after the last row when it is hidden. It is 0 at rest so
+   that a change of theme mid-session finds the clock already hidden.
+   Transitions, not an animation, so nothing plays when the panel opens.
    Under reduced motion none of this applies and the shared reveal stands. */
 @media (prefers-reduced-motion: no-preference) {
   .gp-theme-moon-phases .gp-timer-time {
-    clip-path: inset(0 0 0 0);
+    overflow: hidden;
+    max-height: 1em; /* the clock's one line: line-height is 1 */
     transition:
-      clip-path 0.4s steps(8, end),
+      max-height 0.4s steps(8, end),
+      margin-bottom 0.4s steps(8, end),
+      opacity 0s,
       color 0.25s ease;
   }
 
   .gp-theme-moon-phases .gp-state-running .gp-timer-time {
-    opacity: 1;
-    clip-path: inset(0 0 100% 0);
+    max-height: 0;
+    margin-bottom: calc(0.65rem + 1em);
+    opacity: 0;
+    transition:
+      max-height 0.4s steps(8, end),
+      margin-bottom 0.4s steps(8, end),
+      opacity 0s linear 0.4s,
+      color 0.25s ease;
   }
 
   @media (hover: hover) {
     .gp-theme-moon-phases .gp-timer-visual:hover .gp-timer-time {
-      clip-path: inset(0 0 0 0);
+      max-height: 1em;
+      margin-bottom: 0.65rem;
+      opacity: 1;
+      transition:
+        max-height 0.4s steps(8, end),
+        margin-bottom 0.4s steps(8, end),
+        opacity 0s,
+        color 0.25s ease;
     }
   }
 
   @media (hover: none) and (pointer: coarse) {
     .gp-theme-moon-phases .gp-timer-visual.gp-peek .gp-timer-time {
-      clip-path: inset(0 0 0 0);
+      max-height: 1em;
+      margin-bottom: 0.65rem;
+      opacity: 1;
+      transition:
+        max-height 0.4s steps(8, end),
+        margin-bottom 0.4s steps(8, end),
+        opacity 0s,
+        color 0.25s ease;
     }
   }
 }
@@ -4115,7 +4157,7 @@ body {
    art/moon-phases/render.mjs and paste again; a test compares the two.
 
    Five star waves come out, and the dark side goes in 48 slices from right to
-   left. A slice switches 100 times more steeply than a star fades: a slice
+   left. A slice switches 100,000 times more steeply than a star fades: a slice
    that is half gone is a mid-tone band under the text, where the blend has no
    contrast to give. No plate has a transition: --gp-progress is already eased
    on .gp-timer-visual. */

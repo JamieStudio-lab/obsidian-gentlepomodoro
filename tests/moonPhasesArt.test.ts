@@ -25,9 +25,12 @@ const rules = parseRules(css);
  * The body of the one rule with exactly this selector. Exactly one: a second
  * rule further down would win in the panel while the first still passed here.
  */
-function rule(selector: string): string {
-  const found = rules.filter((r) => r.sel === selector);
-  expect(found.length, `${selector} rules in styles.css`).toBe(1);
+function rule(selector: string, context: string[] = [], copies = 1): string {
+  const all = rules.filter((r) => r.sel === selector);
+  expect(all.length, `${selector} rules in styles.css`).toBe(copies);
+  // Inside a media query the rule holds for some people only, and reads the same.
+  const found = all.filter((r) => r.context.join() === context.join());
+  expect(found.length, `${selector} inside [${context.join()}]`).toBe(1);
   return found[0].body;
 }
 
@@ -59,7 +62,8 @@ describe("the theme block", () => {
   // the text stays plain white, unreadable on the lit side.
   it("blends the text container, not the text", () => {
     const container = ".gp-theme-moon-phases .gp-timer-content";
-    expect(rule(container)).toMatch(/mix-blend-mode:\s*difference/);
+    // The whole body: a second declaration after it would win and pass a search.
+    expect(rule(container).trim()).toBe("mix-blend-mode: difference;");
     const blended = rules
       .filter((r) => namesClass(r.sel, "gp-theme-moon-phases") && /mix-blend-mode/.test(r.body))
       .map((r) => r.sel);
@@ -79,6 +83,22 @@ describe("the theme block", () => {
     expect(block).toMatch(/--gp-ink-shadow-lg:\s*none;/);
     expect(block).toMatch(/--gp-ink-shadow:\s*none;/);
     expect(block).toMatch(/--gp-scrim-alpha:\s*0;/);
+    expect(block).toMatch(/--gp-ink-overtime-glow:\s*none;/);
+    for (const t of ["--gp-ink", "--gp-ink-dim", "--gp-ink-soft", "--gp-ink-faint"]) {
+      expect(block.match(new RegExp(`${t}:`, "g"))?.length, `${t} declared once`).toBe(1);
+    }
+  });
+
+  // A later rule (`.theme-light .gp-theme-moon-phases { --gp-ink: #000 }`, as
+  // both glass themes have) would win over the block and leave it reading white.
+  it("no other rule of the theme sets an ink", () => {
+    const setters = rules
+      .filter((r) => namesClass(r.sel, "gp-theme-moon-phases") && /--gp-ink[\w-]*\s*:/.test(r.body))
+      .map((r) => r.sel);
+    expect(setters).toEqual([
+      ".gp-theme-moon-phases",
+      ".gp-theme-moon-phases .gp-state-overtime.gp-mode-focus",
+    ]);
   });
 
   // An ink written on a text node would escape the checks on the tokens, here
@@ -245,7 +265,7 @@ describe("overtime", () => {
         shared.map((r) => r.context),
         `the shared ${selector}`
       ).toEqual([[gate]]);
-      expect(rule(`${THEME} ${selector}`)).toMatch(/opacity:\s*1;/);
+      expect(rule(`${THEME} ${selector}`, [gate])).toMatch(/opacity:\s*1;/);
       const own = rules.find((r) => r.sel === `${THEME} ${selector}`);
       expect(own?.context, `${THEME} ${selector}`).toEqual([gate]);
     }
@@ -565,11 +585,19 @@ describe("agreement with the stylesheet and the build", () => {
   });
 
   it("shows the plates, unsmoothed, only inside the theme", () => {
-    const shared = rule(SHARED);
+    const shared = rule(SHARED, [], 3); // and its shift at 2x and at 3x
     expect(shared).toMatch(/display:\s*block;/);
     expect(shared).toMatch(/image-rendering:\s*pixelated;/);
     expect(shared).toMatch(/object-fit:\s*cover;/);
     expect(shared).toMatch(/z-index:\s*1;/);
+    // Stacked on the square and filling it: in normal flow only the first
+    // plate, the full moon, would show.
+    expect(shared).toMatch(/position:\s*absolute;/);
+    expect(shared).toMatch(/inset:\s*0;/);
+    expect(shared).toMatch(/width:\s*100%;/);
+    expect(shared).toMatch(/height:\s*100%;/);
+    // A half-clear or softened plate is a mid-tone under the text.
+    expect(shared).not.toMatch(/opacity|filter|mix-blend-mode/);
     for (const r of plateRules) expect(namesClass(r.sel, "gp-theme-moon-phases"), r.sel).toBe(true);
   });
 
@@ -578,10 +606,16 @@ describe("agreement with the stylesheet and the build", () => {
   // it shows is the last bit of the browser's arithmetic. In Obsidian those
   // columns (27, 82, 137 and 192 of 220) flipped from one repaint to the next.
   describe("the plates sit a fraction of a pixel off the grid", () => {
-    const shared = rule(".gp-theme-moon-phases .gp-moon-phases");
-    const shift = /transform:\s*translate\(([\d.]+)px,\s*([\d.]+)px\);/.exec(shared);
-    const t = Number(shift?.[1]);
-    /** How near a screen pixel's centre comes to an edge between art pixels, in screen pixels. */
+    const SHIFT = /transform:\s*translate\(calc\(1px \/ (\d+)\), calc\(1px \/ (\d+)\)\);/;
+    const shiftRules = rules.filter((r) => r.sel === SHARED && /transform/.test(r.body));
+    /** CSS pixels the plates are moved by on a screen of this density. */
+    const shiftAt = (dpr: number): number => {
+      let part = 256;
+      if (dpr >= 1.5) part = 512;
+      if (dpr >= 2.5) part = 768;
+      return 1 / part;
+    };
+    /** How near a pixel's centre comes to an edge between art pixels, in device pixels. */
     const margin = (size: number, by: number): number => {
       let least = Infinity;
       for (let n = 0; n < size; n++) {
@@ -591,10 +625,22 @@ describe("agreement with the stylesheet and the build", () => {
       return least;
     };
 
-    it("by the same 1/256px on both axes", () => {
-      expect(shift, "a translate in px on the shared plate rule").not.toBeNull();
-      expect(shift?.[2]).toBe(shift?.[1]);
-      expect(t).toBe(1 / 256);
+    it("by 1/256 of a device pixel on both axes: 1/256px, and 1/512 and 1/768 at 2x and 3x", () => {
+      expect(
+        shiftRules.map((r) => ({ gate: r.context.join(), part: Number(SHIFT.exec(r.body)?.[1]) }))
+      ).toEqual([
+        { gate: "", part: 256 },
+        { gate: "@media (min-resolution: 1.5dppx)", part: 512 },
+        { gate: "@media (min-resolution: 2.5dppx)", part: 768 },
+      ]);
+      for (const r of shiftRules) {
+        const both = SHIFT.exec(r.body);
+        expect(both?.[2], r.context.join()).toBe(both?.[1]);
+        expect(r.body.match(/transform/g)?.length, r.context.join()).toBe(1);
+      }
+      // The density rules change nothing else about the plates.
+      for (const r of rules.filter((r) => r.sel === SHARED && r.context.length > 0))
+        expect(r.body.trim().replace(SHIFT, ""), r.context.join()).toBe("");
     });
 
     it("unshifted, four columns of a 220px square sit exactly on an edge", () => {
@@ -604,16 +650,28 @@ describe("agreement with the stylesheet and the build", () => {
       expect(margin(220, 0)).toBe(0);
     });
 
-    it("shifted, no centre is on an edge at any size of the square", () => {
-      for (let size = 100; size <= 400; size++) {
-        expect(margin(size, t), `${size}px`).toBeGreaterThanOrEqual(1 / 256 - 1e-9);
+    // Every whole number of device pixels, odd ones too: a square of 210.5px
+    // is 421 device pixels at 2x, and 1/256 of a CSS pixel put one column and
+    // one row of every odd size back on an edge there.
+    it("at 1x, 2x and 3x no centre is within 1/256 of a device pixel of an edge, at any size", () => {
+      for (const dpr of [1, 2, 3]) {
+        for (let size = 100 * dpr; size <= 400 * dpr; size++) {
+          const least = margin(size, shiftAt(dpr) * dpr);
+          expect(least, `${size} device px at ${dpr}x`).toBeGreaterThanOrEqual(1 / 256 - 1e-9);
+        }
       }
     });
 
-    it("nor on a 2x or 3x screen, where the shift is that many device pixels", () => {
-      for (let size = 100; size <= 400; size++) {
-        for (const dpr of [2, 3]) {
-          expect(margin(size * dpr, t * dpr), `${size}px at ${dpr}x`).toBeGreaterThan(1 / 300);
+    it("the one shift for every density would not do: 1/256px ties at 2x on odd sizes", () => {
+      expect(margin(421, (1 / 256) * 2)).toBeLessThan(1e-9);
+      expect(margin(507, (1 / 256) * 2)).toBeLessThan(1e-9);
+    });
+
+    it("on a zoomed screen (1.25x, 1.5x, 2.5x) no centre is on an edge either", () => {
+      for (const dpr of [1.25, 1.5, 2.5]) {
+        for (let size = Math.ceil(100 * dpr); size <= 400 * dpr; size++) {
+          const least = margin(size, shiftAt(dpr) * dpr);
+          expect(least, `${size} device px at ${dpr}x`).toBeGreaterThan(1 / 1024);
         }
       }
     });
@@ -632,38 +690,71 @@ describe("agreement with the stylesheet and the build", () => {
   it("puts no transition on any plate, or anywhere else in the theme", () => {
     const own = rules.filter((r) => namesClass(r.sel, "gp-theme-moon-phases"));
     expect(own.length).toBeGreaterThan(plateRules.length);
-    for (const r of own.filter((r) => !isStill(r) && r.sel !== scanSelector))
+    for (const r of own.filter((r) => !isStill(r) && !r.sel.endsWith(" .gp-timer-time")))
       expect(r.body, r.sel).not.toMatch(/transition/);
   });
 
   // The clock's reveal: rows from the top, in steps, and only where motion is
-  // welcome. Hidden by the clip and never by alpha, which the blend cannot take.
-  it("reveals the running clock in scan lines, by clip and not by opacity", () => {
+  // welcome. The rows are the clock's box growing; opacity only ever switches.
+  describe("the running clock's scan-line reveal", () => {
     const motion = "@media (prefers-reduced-motion: no-preference)";
-    const scan = rules.filter((r) => r.sel === scanSelector);
-    expect(scan.length).toBe(1);
-    expect(scan[0].context[0]).toBe(motion);
-    expect(scan[0].body).toMatch(
-      /transition:\s*clip-path 0\.4s steps\(8, end\),\s*color 0\.25s ease;/
-    );
-    expect(scan[0].body).not.toMatch(/opacity/);
-    const hidden = rules.filter((r) => r.sel === `${THEME} .gp-state-running .gp-timer-time`);
-    expect(hidden.length).toBe(1);
-    expect(hidden[0].context[0]).toBe(motion);
-    expect(hidden[0].body).toMatch(/opacity:\s*1;/);
-    expect(hidden[0].body).toMatch(/clip-path:\s*inset\(0 0 100% 0\);/);
-    for (const [sel, gate] of [
+    const one = (sel: string, context: string[]): string => {
+      const found = rules.filter((r) => r.sel === sel);
+      expect(found.length, sel).toBe(1);
+      expect(found[0].context, sel).toEqual(context);
+      return found[0].body.replace(/\s+/g, " ");
+    };
+    const wipe = "max-height 0.4s steps(8, end), margin-bottom 0.4s steps(8, end)";
+    const reveals: [string, string][] = [
       [`${THEME} .gp-timer-visual:hover .gp-timer-time`, "@media (hover: hover)"],
       [
         `${THEME} .gp-timer-visual.gp-peek .gp-timer-time`,
         "@media (hover: none) and (pointer: coarse)",
       ],
-    ]) {
-      const shown = rules.filter((r) => r.sel === sel);
-      expect(shown.length, sel).toBe(1);
-      expect(shown[0].context, sel).toEqual([motion, gate]);
-      expect(shown[0].body, sel).toMatch(/clip-path:\s*inset\(0 0 0 0\);/);
-    }
+    ];
+
+    it("shows the clock as a clipped box one line tall", () => {
+      const shown = one(scanSelector, [motion]);
+      expect(shown).toContain("overflow: hidden;");
+      expect(shown).toContain("max-height: 1em;");
+      expect(shown).toContain(`transition: ${wipe}, opacity 0s, color 0.25s ease;`);
+      // The shared clock is one line of line-height 1 with this margin under it.
+      const shared = rules.filter((r) => r.sel === ".gp-timer-time" && r.context.length === 0);
+      expect(shared[0].body).toMatch(/line-height:\s*1;/);
+      expect(shared[0].body).toMatch(/margin-bottom:\s*0\.65rem;/);
+    });
+
+    it("hides it by height, with the margin giving the height back so nothing moves", () => {
+      const hidden = one(`${THEME} .gp-state-running .gp-timer-time`, [motion]);
+      expect(hidden).toContain("max-height: 0;");
+      expect(hidden).toContain("margin-bottom: calc(0.65rem + 1em);");
+    });
+
+    // At rest 0, so a change of theme mid-session finds the clock hidden; and
+    // only after the last row, so the rows are not cut short.
+    it("switches opacity and never eases it: off after the wipe, on at once", () => {
+      const hidden = one(`${THEME} .gp-state-running .gp-timer-time`, [motion]);
+      expect(hidden).toContain("opacity: 0;");
+      expect(hidden).toContain(`transition: ${wipe}, opacity 0s linear 0.4s, color 0.25s ease;`);
+      for (const [sel, gate] of reveals) {
+        const body = one(sel, [motion, gate]);
+        expect(body, sel).toContain("opacity: 1;");
+        expect(body, sel).toContain(`transition: ${wipe}, opacity 0s, color 0.25s ease;`);
+      }
+    });
+
+    it("on hover and on a touch peek the box and its margin come back", () => {
+      for (const [sel, gate] of reveals) {
+        const body = one(sel, [motion, gate]);
+        expect(body, sel).toContain("max-height: 1em;");
+        expect(body, sel).toContain("margin-bottom: 0.65rem;");
+      }
+    });
+
+    // Obsidian's review flags it as partly supported (DESIGN.md entry 4).
+    it("uses no clip-path anywhere in the stylesheet", () => {
+      expect(css).not.toMatch(/clip-path/);
+    });
   });
 
   // The shared ease on --gp-progress would sweep the shadow's hard edge across
