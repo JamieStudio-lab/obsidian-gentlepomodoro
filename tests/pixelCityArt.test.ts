@@ -665,16 +665,8 @@ describe("the theme block", () => {
           }
   });
 
-  it("eases jumps only, and nothing at all under reduced motion", () => {
-    const eased = own.filter((r) => /transition/.test(r.body));
-    expect(eased.map((r) => [r.context.join(), r.sel, r.body.trim()])).toEqual([
-      ["", `${T} .gp-timer-visual.gp-progress-tick`, "transition: none;"],
-      ["@media (prefers-reduced-motion: reduce)", `${T} .gp-timer-visual`, "transition: none;"],
-    ]);
-    const view = readFileSync(resolve(root, "GentlePomoView.ts"), "utf8").replace(/\s+/g, " ");
-    // Marked before the value is written: the other way round, the tick eases.
-    expect(view).toMatch(
-      / visual\.toggleClass\("gp-progress-tick", this\.progressPace\.isTick\(phase, Date\.now\(\)\)\); visual\.style\.setProperty\("--gp-progress", phase\.toString\(\)\);/
-    );
+  // The view eases the jumps (progressPace.ts): a second ease would double them.
+  it("has no transition anywhere", () => {
+    expect(own.filter((r) => /transition/.test(r.body)).map((r) => r.sel)).toEqual([]);
   });
 });

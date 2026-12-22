@@ -28,9 +28,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Pixel city uses less processor time while the timer runs**: about a fifth
   less than the old artwork in a 25-minute focus, and a little less in a
   5-minute break, measured on one Mac.
+- With reduced motion on, Skip and Reset now change the colours at once in every
+  theme. Until now only Pixel city and Moon phases did.
 
 ### Fixed
 
+- **Zooming Obsidian while a session ran could crash its whole window**, if
+  Obsidian was first installed a while ago. It could happen in any theme, and in
+  earlier versions of the plugin too. The cause is a bug in the older browser
+  engine that comes with an old installer, and the plugin no longer sets it off.
+  Obsidian's own updates do not replace that engine. Downloading Obsidian again
+  from its website does.
 - Skipping between a focus and a break of the same length, with the timer
   stopped, left the picture at the wrong end of the day until you pressed
   Start. Adding five minutes and then pressing Reset could do the same. This

@@ -92,13 +92,13 @@ is internal and may change in any release.
 
 ### What the plugin gives you
 
-| Name                                      | What it is                                                                                                                                                                                                                                                                      |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--gp-progress`                           | **The contract.** A number, 0 → 1. 0 is the start of the arc, 1 is the end. Already mode-flipped, so it counts up during focus and back down during a break — a theme never needs to know which it is in. Registered with `@property`, so it interpolates rather than snapping. |
-| `--gp-dusk-opacity`, `--gp-night-opacity` | The same journey pre-split for a three-layer cross-fade: `dusk = 2p` capped at 1, `night = 2p − 1` clamped. Use these if you stack layers; use `--gp-progress` if you interpolate colour.                                                                                       |
-| `.gp-theme-<id>`                          | Your class, put on the view container. Scope everything you write to it.                                                                                                                                                                                                        |
-| `.gp-timer-shape`                         | The clipped square your artwork lives in. Structure is shared; paint is yours.                                                                                                                                                                                                  |
-| `.gp-art`                                 | Put this on every artwork node you add. It is hidden by default; your block shows your own.                                                                                                                                                                                     |
+| Name                                      | What it is                                                                                                                                                                                                                                                           |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--gp-progress`                           | **The contract.** A number, 0 → 1. 0 is the start of the arc, 1 is the end. Already mode-flipped, so it counts up during focus and back down during a break — a theme never needs to know which it is in. The view eases a jump over 0.8s and writes a tick at once. |
+| `--gp-dusk-opacity`, `--gp-night-opacity` | The same journey pre-split for a three-layer cross-fade: `dusk = 2p` capped at 1, `night = 2p − 1` clamped. Use these if you stack layers; use `--gp-progress` if you interpolate colour.                                                                            |
+| `.gp-theme-<id>`                          | Your class, put on the view container. Scope everything you write to it.                                                                                                                                                                                             |
+| `.gp-timer-shape`                         | The clipped square your artwork lives in. Structure is shared; paint is yours.                                                                                                                                                                                       |
+| `.gp-art`                                 | Put this on every artwork node you add. It is hidden by default; your block shows your own.                                                                                                                                                                          |
 
 ### What you declare
 
@@ -190,7 +190,7 @@ nothing else.
 image-rendering: pixelated` on them.
 - **Motion, one route only.** Every plate's opacity is a `clamp()` of
   `--gp-progress`, and **no plate carries a `transition`**. `--gp-progress` is
-  already eased on `.gp-timer-visual`; a second ease doubles every skip and
+  already eased by the view; a second ease doubles every skip and
   reset. A step is not available to a computed value, so a "switch" is a ramp
   too steep to rest inside: `* 10000000` (see
   [Stepped slices](#stepped-slices)). A test enforces both halves.
@@ -227,12 +227,11 @@ drawing at every moment:
   _screen_ pixels and leaves the art grid. Keep the picture two pixels in from
   the plate's edge: the browser softens the outer row of what it moves by part
   of a pixel, and the moon's rim came out grey.
-- **A tick is not eased.** The shared 0.8s ease restarts on every tick, so for
-  48 of every 60 frames the browser works out every rule that reads
-  `--gp-progress`. With 114 plates that was more than half of the timer's
-  processor use. `ProgressPace` ([progressPace.ts](progressPace.ts)) tells a
-  tick from a jump, the view sets `gp-progress-tick`, and the theme drops the
-  ease for ticks only. Skip and Reset still sweep.
+- **A tick is not eased**, in any theme. Easing one meant that for 48 of every
+  60 frames the browser worked out every rule that reads `--gp-progress`. With
+  114 plates that was more than half of the timer's processor use.
+  `ProgressEase` ([progressPace.ts](progressPace.ts)) writes a tick at once and
+  sweeps a Skip or a Reset.
 
 #### Stepped slices
 
@@ -322,18 +321,17 @@ reaches from source x 16 to 112, past the zone on both sides.
 
 **The clock's reveal.** In this theme the running clock comes in as scan
 lines: eight rows from the top in `0.4s steps(8, end)`, on hover or on the
-touch peek, and back up when the pointer leaves. The rows are the clock's own
-box: `overflow: hidden`, with `max-height` and `margin-bottom` both worked out
-from one registered number, `--gp-moon-rows`, stepped between 0 and 1. The
-margin gives back what the box takes, so nothing around
-it moves. It is not `clip-path`, which Obsidian's review flags. A fade would
+touch peek, and back up when the pointer leaves. What is stepped is the height
+of a mask over the clock (`mask-size`, with its `-webkit-` twin), so nothing
+around it moves. It is not `clip-path`, which Obsidian's review flags. A fade would
 pass through half-transparent text, which `difference` turns into a mid-tone,
 so opacity only switches: on at once when the clock is shown, off after the
 last row when it is hidden, and 0 at rest, so a change of theme mid-session
 finds the clock already hidden. These are transitions, so nothing plays when
-the panel opens. Step the number, never the lengths: a length in `em` changes
-with the font size and would be stepped then too, cutting a visible clock, and
-another theme's `max-height: none` is nothing to step from.
+the panel opens. The mask's size is in percent: a length in `em` changes with
+the font size and would be stepped then too, cutting a visible clock. And it is
+not a registered number, which would crash older Obsidian installs on a zoom
+(DESIGN.md, entry 27).
 All of it sits inside `prefers-reduced-motion: no-preference`; under reduced
 motion the shared opacity reveal stands. The overtime total keeps the shared
 reveal.
@@ -422,9 +420,11 @@ an empty square.
 ### Two rules that are easy to get wrong
 
 - **Pick exactly one smoothing route.** Either read the eased `--gp-progress`,
-  or put your own `transition` on the thing you animate. `--gp-progress` is
-  already transitioned 0.8s on `.gp-timer-visual`, so doing both doubles every
-  skip and reset to roughly 1.6s.
+  or put your own `transition` on the thing you animate. The view
+  already eases `--gp-progress` over 0.8s, so doing both doubles every skip and
+  reset to roughly 1.6s. **Never put a `transition` on `--gp-progress` itself**,
+  or on any property registered with `@property`: zooming while one runs
+  crashes older Obsidian installs (DESIGN.md, entry 27).
 - **Gate any animation you add on `prefers-reduced-motion`.** A theme-scoped
   selector out-specifies the shared `animation: none` block, so an ungated
   animation re-enables motion for exactly the people who turned it off — with no

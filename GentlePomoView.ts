@@ -1,7 +1,7 @@
 import { ItemView, Notice, Platform, WorkspaceLeaf, setIcon } from "obsidian";
 import type { TAbstractFile } from "obsidian";
 import { THEME_IDS, resolveTheme, themeClass } from "./themes";
-import { ProgressPace } from "./progressPace";
+import { ProgressEase } from "./progressPace";
 import { MOON_PHASES_LAYERS } from "./moonPhasesArt";
 import { registerMoonFont } from "./moonPhasesFont";
 import { PIXEL_CITY_LAYERS } from "./pixelCityArt";
@@ -243,7 +243,18 @@ export class GentlePomoView extends ItemView {
   private readonly frameWindow: FrameWindow;
   private windowMigratedOn = false;
 
-  private readonly progressPace = new ProgressPace();
+  // Eased here and never by a CSS transition: progressPace.ts.
+  private readonly progressEase = new ProgressEase({
+    now: () => performance.now(),
+    frame: (fn) => {
+      // The panel's own window: a covered main window draws no frame for a pop-out.
+      const win = this.containerEl.win;
+      const id = win.requestAnimationFrame(fn);
+      return () => win.cancelAnimationFrame(id);
+    },
+    still: () => this.prefersReducedMotion(),
+    write: (progress) => this.timerVisual?.style.setProperty("--gp-progress", progress.toString()),
+  });
   private timerListener: TimerListener | null = null;
   private lastState: TimerState | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -1116,11 +1127,8 @@ export class GentlePomoView extends ItemView {
         // Consumed by frosted-glass orb color-mix() in styles.css. Uses skyPhase
         // (not raw progress) so orbs warm→cool on focus and cool→warm on break,
         // matching the classic theme's narrative arc.
-        // An ordinary tick moves this by a fraction nobody can see, yet easing
-        // it recalculates every picture's rule on each of the next 48 frames.
-        // Marked, so a theme that is made of pictures can ease the jumps only.
-        visual.toggleClass("gp-progress-tick", this.progressPace.isTick(phase, Date.now()));
-        visual.style.setProperty("--gp-progress", phase.toString());
+        // Writes --gp-progress: a tick at once, a jump over 0.8s.
+        this.progressEase.to(phase);
       }
     };
 
@@ -1133,6 +1141,7 @@ export class GentlePomoView extends ItemView {
       this.plugin.timer.offChange(this.timerListener);
       this.timerListener = null;
     }
+    this.progressEase.stop();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     if (this.peekTimeout !== null) {

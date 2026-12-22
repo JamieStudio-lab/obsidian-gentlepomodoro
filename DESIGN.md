@@ -463,8 +463,8 @@ hand-formatted token block fails the build on whitespace alone.
 ### 11. Bitmap plates move on `--gp-progress` alone, and the pulse opt-out excludes overtime.
 
 Pixel City's 114 plates are `<img>` nodes whose opacity and place are `clamp()`s of
-`--gp-progress` and **nothing else**: no `transition` on any plate, because the scalar is already
-eased 0.8s on `.gp-timer-visual` and a second ease doubles every skip and reset. A "switch" (the
+`--gp-progress` and **nothing else**: no `transition` on any plate, because the view
+already eases the scalar over 0.8s (entry 27) and a second ease doubles every skip and reset. A "switch" (the
 cat, the washing, the birds, a covered plate going out) is a ramp steep enough to be one
 (`* 10000000`, entry 22), since a computed value has no step function; the windows and the string
 lights fade over about 1% of the session on purpose. The theme replaces the 1.03× size pulse — which resamples a bitmap every frame
@@ -842,21 +842,31 @@ pixel-art theme at a non-integer scale needs the same. The value and the arithme
 `tests/moonPhasesArt.test.ts`. Pixel City adds the same shift to every plate's move, as
 `--gp-city-nudge` (`tests/pixelCityArt.test.ts`).
 
-### 26. Pixel City's moves are registered integers on full plates, and only its jumps are eased.
+### 26. Pixel City's moves are registered integers on full plates.
 
-Six things in that block read as waste or as slips. **The six `@property --gp-city-*` rules** make each move a
+Five things in that block read as waste or as slips. **The six `@property --gp-city-*` rules** make each move a
 whole number of art pixels; unregistered, the same `calc()` is a fraction and the sun slides between
 pixels. **A 128×128 plate for a bird of a few pixels**: a small image placed by percentages is
 snapped to whole screen pixels and leaves the grid. **The two clear pixels** before a moving picture
 (`MARGIN` in `render.mjs`): the browser softens the outer row of what it moves by part of a pixel, so
-without them the moon's rim turned grey. **`.gp-timer-visual.gp-progress-tick { transition: none }`**:
-the shared ease on `--gp-progress` restarts on every tick and made every frame of it recompute 114
-rules; without this rule the timer used about twice the processor time. `ProgressPace` decides what
-is a tick, so Skip and Reset still sweep. **The `, 0` in `var(--gp-city-x, 0)`**: iOS before 16.4 has
+without them the moon's rim turned grey. **The `, 0` in `var(--gp-city-x, 0)`**: iOS before 16.4 has
 no `@property`, and there a plate that sets only one axis would lose its whole transform. **A series
 rule's second factor** switches a plate off only once the next one is fully opaque: two half-faded
 plates let the background through. (Birds and smoke are hidden on a break because they are what
 reads wrong backwards; see THEMES.md, Moving pictures.) The generated rules (`plates/rules.css`) are pasted whole.
+
+### 27. `--gp-progress` has no transition. The view eases it.
+
+`transition: --gp-progress 0.8s` on `.gp-timer-visual` is one line and does what `ProgressEase`
+(`progressPace.ts`) does in sixty, and it shipped from 0.2.0 to 0.7.6. **Do not bring it back, in any
+theme, for any property registered with `@property`, inherited or not.** On Electron 32, which an old Obsidian
+installer keeps however often the app updates itself, a zoom or a change of the screen's density
+while such a property is in transition crashes the whole window. A tick restarted the ease every
+second, so a running session was nearly always in it. It also made every frame of the ease recompute
+every rule that reads the value, about twice the processor time for Pixel City. A tick is written once
+now, and a jump (Skip, Reset, ±5) over 0.8s. `tests/progressPace.test.ts` refuses the transition,
+`transition: all`, and keyframes that set such a property. The Moon phases clock is revealed by a
+stepped `mask-size` for the same reason: its first form stepped a registered number, and crashed too.
 
 ## Build
 

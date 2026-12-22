@@ -362,14 +362,13 @@ describe("theme independence", () => {
   });
 
   // THEMES.md, "pick exactly one smoothing route": --gp-progress is already
-  // eased 0.8s on .gp-timer-visual. A theme that reads it AND transitions its
+  // eased over 0.8s by the view. A theme that reads it AND transitions its
   // own plates doubles every skip and reset to ~1.6s — the reason Classic
   // still takes two pre-computed opacities from the view instead.
   it("moves the Pixel City plates on --gp-progress and on nothing else", () => {
     expect(pixelCity).toMatch(/var\(--gp-progress\)/);
     const eased = pixelCity.replace(/\/\*[\s\S]*?\*\//g, "").match(/transition[\w-]*\s*:[^;]*;/g);
-    // Switching the shared ease off is not a second one.
-    expect([...new Set(eased)]).toEqual(["transition: none;"]);
+    expect(eased).toBeNull();
   });
 
   // A theme-scoped animation selector out-specifies the shared reduced-motion
