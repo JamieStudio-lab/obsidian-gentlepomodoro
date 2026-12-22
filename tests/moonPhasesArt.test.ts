@@ -655,7 +655,7 @@ describe("agreement with the stylesheet and the build", () => {
 
   it("gives slice k the threshold k / M at the manifest's slope", () => {
     const { slope } = manifest();
-    expect(slope).toBe(10000);
+    expect(slope).toBe(10000000);
     for (let k = 1; k <= M; k++) {
       expect(rule(`${THEME} .${shadowCls(k)}`)).toContain(
         `(${k} / ${M} - var(--gp-progress)) * ${slope}`
@@ -679,6 +679,24 @@ describe("agreement with the stylesheet and the build", () => {
     for (const p of [0.011, 0.25 + 1 / 96, 0.5137, 0.9 + 1 / 300]) {
       for (let k = 1; k <= M; k++) {
         expect([0, 1], `slice ${k} at ${p}`).toContain(opacity(shadowCls(k), p));
+      }
+    }
+  });
+
+  // The clock moves progress once a second and then rests there, so a fade
+  // one seventh of a tick wide (the first slope, 10000) held a sliver of grey
+  // pixels on the shadow's edge for a whole second, at one step in seven.
+  it("a ticking session never rests on a half-switched slice", () => {
+    for (const seconds of [5 * 60, 25 * 60, 50 * 60]) {
+      for (let hundredth = 0; hundredth < 100; hundredth += 7) {
+        for (let n = 0; n < seconds; n++) {
+          const p = (n + hundredth / 100) / seconds;
+          const k = Math.floor(p * M) + 1; // the only slice that can be mid-switch
+          if (k > M) continue;
+          expect([0, 1], `slice ${k}, second ${n}.${hundredth} of ${seconds}`).toContain(
+            opacity(shadowCls(k), p)
+          );
+        }
       }
     }
   });

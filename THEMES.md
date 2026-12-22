@@ -235,15 +235,19 @@ over a fully lit moon. Slice _k_ holds the pixels that light between step
 *k*−1 and step _k_, and switches off at _k_/48:
 
 ```css
-opacity: clamp(0, (12 / 48 - var(--gp-progress)) * 10000, 1);
+opacity: clamp(0, (12 / 48 - var(--gp-progress)) * 10000000, 1);
 ```
 
 The threshold is written as a fraction, which is exact at a step, where a
-rounded decimal can leave a sliver. The slope is **10000, not Pixel City's
+rounded decimal can leave a sliver. The slope is **10000000, not Pixel City's
 100**: a slice that fades over 1% of a session is half there for about 15 s of
 every 31 s of a 25-minute focus, which would leave a mid-tone band under the
-text about half the time. At ×10000 it is partial for 0.01% of a session, a
-step in effect. The star waves keep the soft ×100 ramp: they lie in the dark
+text about half the time. Nor is 10000 enough, which is what 0.7.6 first had:
+the clock moves progress once a second, about 1/1500 of a 25-minute focus,
+and then rests, so a fade 1/10000 of a session wide is a seventh of a tick, and
+one step in seven rested inside it for a whole second: a sliver of grey pixels
+on the shadow's edge that came and went. At ×10000000 a rest inside the fade is
+one step in several thousand, and a browser's own arithmetic is no finer. The star waves keep the soft ×100 ramp: they lie in the dark
 sky, where a half-faded star cannot hurt the text.
 
 To re-render (Node only, from the repo root): `node art/moon-phases/render.mjs`.

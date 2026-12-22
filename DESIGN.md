@@ -797,13 +797,16 @@ this theme hides the day/night badge. Overtime sets `normal` again and uses plai
 inks are opaque white with no shadow: a "softer" alpha or a shadow is blended as well.
 `tests/moonPhasesArt.test.ts` holds which rules carry the blend; no test can see it render.
 
-### 22. A shadow slice's slope is 10000, and that is not a typo for 100.
+### 22. A shadow slice's slope is 10000000, and that is not a typo for 100.
 
-Moon phases' 48 slices are `clamp(0, (k / 48 - var(--gp-progress)) * 10000, 1)`. Softening it to
+Moon phases' 48 slices are `clamp(0, (k / 48 - var(--gp-progress)) * 10000000, 1)`. Softening it to
 the ×100 every other plate uses (entry 11, and this theme's own stars) makes each slice fade over
 1% of a session, about 15 s of every 31 s of a 25-minute focus, so for half the session a mid-tone
 band lies under the text, where `difference` has no contrast to give. The rules are generated
-(`art/moon-phases/plates/rules.css`, pasted whole), and the slope is pinned as a number.
+(`art/moon-phases/plates/rules.css`, pasted whole), and the slope is pinned as a number. Do not
+round it down to 10000 either: progress moves once a second and rests, and at 10000 one step in
+seven rested half-switched for a second, grey pixels flickering on the shadow's edge (a test ticks
+whole sessions second by second).
 
 ### 23. `art/moon-phases/factory.js` is never tidied.
 
