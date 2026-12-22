@@ -4047,6 +4047,17 @@ body {
   font-size: clamp(1.6rem, 21cqi, 2.8rem);
 }
 
+/* The two small lines, a step larger than the shared sizes. This is a pixel
+   face: at the shared 12px its digits are three or four pixels wide, and "Ends
+   15:30" is the only time on the square while a session runs. */
+.gp-theme-moon-phases .gp-end-time {
+  font-size: clamp(0.8rem, 8cqi, 1rem);
+}
+
+.gp-theme-moon-phases .gp-total-time {
+  font-size: clamp(0.75rem, 10cqi, 1.1rem);
+}
+
 /* The shared reveals stop at 0.8, which is alpha in the ink again. Same gates
    as theirs, one class more specific: the touch one comes later in the file. */
 @media (hover: hover) {

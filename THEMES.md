@@ -303,10 +303,19 @@ and at `+100:00` or more the clock's outer edges lose contrast.
 And after a break, `#ff6b6b` on the lightest dark tone (`#333f59`) is 3.79:1:
 under 4.5, over the 3:1 that large text needs. It is the maintainer's choice of red.
 
+The two small lines, the end time and the overtime total, are a step larger in
+this theme than the shared sizes: a pixel face's digits at 12px are three or
+four pixels wide. The cost is the `(+1 day)` suffix, which at the 200px square
+reaches from source x 16 to 112, past the zone on both sides.
+
 **The font.** Pixelify Sans, SIL Open Font License 1.1, no Reserved Font Name
 ([OFL.txt](art/fonts/pixelify-sans/OFL.txt)). Cut to U+0020–007E by
 [subset.sh](art/fonts/pixelify-sans/subset.sh), which keeps the variable weight
-(400–700) and the copyright and licence records; it is inlined in `main.js` and
+(400–700) and the copyright and licence records. Two edits follow the cut:
+[redraw.py](art/fonts/pixelify-sans/redraw.py) draws a new `5`, because the
+face's own is its `S` with the upper bowl closed and `Ends 15:30` read as
+`18:30`, and [tabular.py](art/fonts/pixelify-sans/tabular.py) gives the digits
+one width. The file is inlined in `main.js` and
 registered per document with the `FontFace` API under the private family name
 **"GP Pixelify Sans"**, so it cannot collide with an installed copy.
 [moonPhasesFont.ts](moonPhasesFont.ts) is called when the view opens and again

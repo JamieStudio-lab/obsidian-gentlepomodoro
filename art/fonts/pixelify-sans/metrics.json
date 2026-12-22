@@ -51,8 +51,17 @@
     }
   },
   "digitsKernedWithWhatFollows": [],
+  "five": {
+    "points": 20,
+    "box": {
+      "xMin": 60,
+      "yMin": -12,
+      "xMax": 525,
+      "yMax": 631
+    }
+  },
   "copyright": "Copyright 2021 The Pixelify Sans Project Authors (https://github.com/eifetx/Pixelify-Sans)",
   "licence": "This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://scripts.sil.org/OFL",
   "licenceUrl": "https://scripts.sil.org/OFL",
-  "sha256": "20cfb2e0a2cad60f547e1850c6ce8eb5d2da64aedcbcd6d26043c0f949adebc3"
+  "sha256": "975b8a1bb211b2b6ed9b8c41be824efb0ffb8e99b0968556ca3e4938e7a0b506"
 }

@@ -28,6 +28,7 @@ function rule(selector: string): string {
 interface Metrics {
   digitAdvance: Record<string, Record<string, number>>;
   digitsKernedWithWhatFollows: string[];
+  five: { points: number; box: Record<string, number> };
   copyright: string;
   licence: string;
   licenceUrl: string;
@@ -98,6 +99,21 @@ describe("the font file", () => {
       expect(advances["0"], weight).toBeGreaterThan(0);
     }
     expect(digitsKernedWithWhatFollows).toEqual([]);
+  });
+
+  // The face's own 5 is its S with the upper bowl closed, so "15:30" read as
+  // "18:30". redraw.py draws another, in the old one's box, and has to run on
+  // the subset before tabular.py writes metrics.json from the finished file.
+  it("ships the redrawn 5", () => {
+    const script = readFileSync(resolve(fontDir, "subset.sh"), "utf8");
+    const at = (name: string): number => script.indexOf(`"$dir/${name}" "$dir/GP-PixelifySans`);
+    expect(at("redraw.py")).toBeGreaterThan(-1);
+    expect(at("tabular.py")).toBeGreaterThan(at("redraw.py"));
+    // Read back at Regular. The original 5 has other points.
+    expect(metrics().five).toEqual({
+      points: 20,
+      box: { xMin: 60, yMin: -12, xMax: 525, yMax: 631 },
+    });
   });
 
   // For the fallback font, whose tabular figures are a feature.

@@ -196,7 +196,42 @@ describe("overtime", () => {
     const sized = rules.filter((r) => namesClass(r.sel, "gp-theme-moon-phases"));
     expect(sized.filter((r) => /font-size/.test(r.body)).map((r) => r.sel)).toEqual([
       `${THEME} .gp-timer-time.gp-overtime`,
+      `${THEME} .gp-end-time`,
+      `${THEME} .gp-total-time`,
     ]);
+  });
+
+  // A pixel face at 12px gives a digit three or four pixels of width, so this
+  // theme sets the two small lines a step up. Never below the shared size.
+  it("sets the two small lines no smaller than the shared ones", () => {
+    const clamp = /font-size:\s*clamp\(([\d.]+)rem, ([\d.]+)cqi, ([\d.]+)rem\);/;
+    const terms = (body: string): number[] => {
+      const m = clamp.exec(body);
+      if (!m) throw new Error(`no clamp in ${body}`);
+      return m.slice(1).map(Number);
+    };
+    const shared = (selector: string): string => {
+      const found = rules.filter((r) => r.sel === selector && r.context.length === 0);
+      expect(found, selector).toHaveLength(1);
+      return found[0].body;
+    };
+
+    const end = terms(rule(`${THEME} .gp-end-time`));
+    expect(end).toEqual([0.8, 8, 1]);
+    // The shared line is one fixed size, a token. A clamp never goes under its
+    // first term, so the two rem terms are the ones that can be held to it (the
+    // middle one is in cqi).
+    expect(shared(".gp-end-time")).toMatch(/font-size:\s*var\(--gp-text-micro\);/);
+    const micro = /--gp-text-micro:\s*([\d.]+)rem;/.exec(css);
+    if (!micro) throw new Error("no --gp-text-micro in rem");
+    expect(end[0]).toBeGreaterThanOrEqual(Number(micro[1]));
+    expect(end[2]).toBeGreaterThanOrEqual(Number(micro[1]));
+
+    const total = terms(rule(`${THEME} .gp-total-time`));
+    expect(total).toEqual([0.75, 10, 1.1]);
+    terms(shared(".gp-total-time")).forEach((size, i) => {
+      expect(total[i], `term ${i + 1} of the clamp`).toBeGreaterThanOrEqual(size);
+    });
   });
 
   // A shared rule reveals the total line at 0.8: alpha again, blended or not.

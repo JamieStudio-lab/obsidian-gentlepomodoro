@@ -110,6 +110,20 @@ def no_kerning_after_digits(font):
         table.Coverage.glyphs = [g for g in glyphs if g not in digits]
 
 
+def outline(font, char):
+    """A glyph's point count and box at Regular: the witness of redraw.py's 5."""
+    glyph = font["glyf"][font.getBestCmap()[ord(char)]]
+    return {
+        "points": len(glyph.coordinates),
+        "box": {
+            "xMin": glyph.xMin,
+            "yMin": glyph.yMin,
+            "xMax": glyph.xMax,
+            "yMax": glyph.yMax,
+        },
+    }
+
+
 def metrics(font):
     names = digit_names(font)
     kerned = {g for table in pair_tables(font) for g in table.Coverage.glyphs}
@@ -127,6 +141,7 @@ def metrics(font):
         "unitsPerEm": font["head"].unitsPerEm,
         "digitAdvance": advances,
         "digitsKernedWithWhatFollows": [d for d, g in names.items() if g in kerned],
+        "five": outline(font, "5"),
         "copyright": name.getDebugName(0),
         "licence": name.getDebugName(13),
         "licenceUrl": name.getDebugName(14),

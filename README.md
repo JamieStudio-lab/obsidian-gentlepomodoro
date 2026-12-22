@@ -408,7 +408,7 @@ CI runs typecheck, lint, format check, tests and build on pushes and pull reques
 - **War drum** — [freesound_community](https://pixabay.com/users/freesound_community-46691455/) via [Pixabay](https://pixabay.com/sound-effects/).
 - **Pixel City artwork** — drawn by this repository's own script ([art/pixel-city/](art/pixel-city/)), MIT like the rest of the plugin. Palette: [Endesga 32](https://lospec.com/palette-list/endesga-32) by Endesga.
 - **Moon phases artwork** — drawn by this repository's own script ([art/moon-phases/](art/moon-phases/)), MIT like the rest of the plugin.
-- **Pixelify Sans**, the Moon phases font — Copyright 2021 [The Pixelify Sans Project Authors](https://github.com/eifetx/Pixelify-Sans), [SIL Open Font License 1.1](art/fonts/pixelify-sans/OFL.txt). Shipped as a modified subset.
+- **Pixelify Sans**, the Moon phases font — Copyright 2021 [The Pixelify Sans Project Authors](https://github.com/eifetx/Pixelify-Sans), [SIL Open Font License 1.1](art/fonts/pixelify-sans/OFL.txt). Shipped as a modified subset: digits of equal width and a redrawn 5.
 
 ## AI disclaimer
 

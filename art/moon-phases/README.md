@@ -101,6 +101,18 @@ Two cases reach past it: a running clock of 100 minutes or more (`120:00` is as
 wide as the old overtime clock), and the 150px compact square, where the lines
 under the clock do not shrink with it.
 
+The two tables were measured with the lines under the clock at the shared
+sizes. The theme has since made the end time and the total line a step larger
+(the zone did not move). Measured again, a third case reaches past it:
+`Ends 00:15 (+1 day)` spans x 16.1–111.9 at 200px. And the end line's box, its
+descender space included, now ends at y 97.2 there.
+
+| Square | `Ends 11:30 PM`     | `Total: 127:10`     |
+| ------ | ------------------- | ------------------- |
+| 200    | 29.4 85.0 98.6 97.2 | 28.9 60.1 99.1 73.6 |
+| 220    | 32.6 84.3 95.4 95.4 | 32.1 61.6 95.9 73.9 |
+| 280    | 39.3 80.0 88.7 88.6 | 38.9 62.1 89.1 71.7 |
+
 ## Checking a plate by hand
 
 Open it in any image viewer or in Aseprite (the palette is intact) and zoom in
