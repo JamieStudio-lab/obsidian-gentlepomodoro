@@ -1,0 +1,170 @@
+<!doctype html>
+<!--
+  Dev-only: the Moon phases theme on the plugin's real stylesheet, outside
+  Obsidian. Never shipped. Serve the repo root and open this page:
+
+    python3 -m http.server 8765 --bind 127.0.0.1
+    http://127.0.0.1:8765/art/moon-phases/preview.html
+
+  The square's DOM is copied by hand from GentlePomoView.onOpen, and the state
+  classes sit where the view puts them (on .gp-timer-visual). Change them
+  together. The running clock is hidden until hover, as in the plugin.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Moon phases preview</title>
+    <style>
+      /* The plugin registers this from moonPhasesFont.ts; here the file itself. */
+      @font-face {
+        font-family: "GP Pixelify Sans";
+        src: url("../fonts/pixelify-sans/GP-PixelifySans.woff2") format("woff2");
+        font-weight: 400 700;
+      }
+      /* Stand-ins for the few Obsidian variables the square reads. */
+      body {
+        --background-primary: #ffffff;
+        --text-normal: #222222;
+        --text-muted: #5c5c5c;
+        --interactive-accent: #7f6df2;
+        margin: 0;
+        background: var(--background-primary);
+        color: var(--text-normal);
+        font: 14px system-ui;
+      }
+      body.theme-dark {
+        --background-primary: #1e1e1e;
+        --text-normal: #dadada;
+        --text-muted: #b3b3b3;
+      }
+      .leaf {
+        width: 360px; /* room for the 280px square and the panel's padding */
+        height: 340px;
+        background: var(--background-primary);
+      }
+      /* The square's own floor and ceiling, so it takes any of the sizes below. */
+      .leaf .gp-timer-visual {
+        min-width: 0;
+        max-width: var(--preview-size, 220px);
+      }
+      form {
+        display: grid;
+        gap: 8px;
+        padding: 16px;
+        width: 320px;
+      }
+    </style>
+    <link rel="stylesheet" href="../../styles.css" />
+  </head>
+  <body class="theme-light">
+    <div class="leaf">
+      <div class="gp-root gp-theme-moon-phases">
+        <div class="gp-timer-visual gp-mode-focus">
+          <div class="gp-timer-shape"></div>
+          <div class="gp-timer-content">
+            <div class="gp-daynight-indicator" aria-hidden="true">
+              <div class="gp-daynight-badge">
+                <div class="gp-daynight-icon-stack">
+                  <span class="gp-daynight-icon is-active">
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="16"
+                      height="16"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.5"
+                    >
+                      <circle cx="12" cy="12" r="5" />
+                    </svg>
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div class="gp-timer-time">12:34</div>
+            <div class="gp-total-time"></div>
+            <div class="gp-mode-label">Focus</div>
+            <div class="gp-end-time gp-visible">Ends 15:30</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <form>
+      <label>
+        --gp-progress <output id="progress-value">0</output><br />
+        <input id="progress" type="range" min="0" max="1" step="0.001" value="0" />
+      </label>
+      <label><input type="checkbox" data-state="gp-state-running" /> gp-state-running</label>
+      <label><input type="checkbox" data-state="gp-state-overtime" /> gp-state-overtime</label>
+      <label><input type="checkbox" data-state="gp-mode-focus" checked /> gp-mode-focus</label>
+      <label><input type="checkbox" data-state="gp-mode-break" /> gp-mode-break</label>
+      <label><input type="checkbox" id="dark" /> dark Obsidian</label>
+      <label>
+        square
+        <select id="size">
+          <option>150</option>
+          <option>200</option>
+          <option selected>220</option>
+          <option>280</option>
+        </select>
+      </label>
+    </form>
+
+    <script>
+      const visual = document.querySelector(".gp-timer-visual");
+
+      // The plates, named and stacked as in moonPhasesArt.ts, bottom to top.
+      const plates = [
+        "base",
+        ...[0, 1, 2, 3, 4, 5].map((w) => `stars-${w}`),
+        ...Array.from({ length: 48 }, (_, i) => `shadow-${String(i + 1).padStart(2, "0")}`),
+      ];
+      for (const name of plates) {
+        const img = document.createElement("img");
+        img.className = `gp-art gp-moon-phases gp-moon-phases-${name}`;
+        img.src = `plates/${name}.png`;
+        img.alt = "";
+        img.setAttribute("aria-hidden", "true");
+        img.draggable = false;
+        visual.querySelector(".gp-timer-shape").append(img);
+      }
+
+      const box = (cls) => document.querySelector(`[data-state="${cls}"]`);
+      const boxes = [...document.querySelectorAll("[data-state]")];
+      const progress = document.getElementById("progress");
+
+      const render = () => {
+        for (const b of boxes) visual.classList.toggle(b.dataset.state, b.checked);
+        visual.style.setProperty("--gp-progress", progress.value);
+        document.getElementById("progress-value").textContent = progress.value;
+        visual.style.setProperty("--preview-size", `${document.getElementById("size").value}px`);
+
+        // The texts the view writes for these states.
+        const overtime = box("gp-state-overtime").checked;
+        const time = visual.querySelector(".gp-timer-time");
+        time.textContent = overtime ? "+02:10" : "12:34";
+        time.classList.toggle("gp-overtime", overtime);
+        visual.querySelector(".gp-total-time").textContent = overtime ? "Total: 27:10" : "";
+        visual.querySelector(".gp-mode-label").textContent = box("gp-mode-break").checked
+          ? "Rest"
+          : "Focus";
+        visual.querySelector(".gp-end-time").classList.toggle("gp-visible", !overtime);
+
+        const dark = document.getElementById("dark").checked;
+        document.body.classList.toggle("theme-dark", dark);
+        document.body.classList.toggle("theme-light", !dark);
+      };
+
+      // The two modes exclude each other, as in the view.
+      box("gp-mode-focus").addEventListener("change", (e) => {
+        box("gp-mode-break").checked = !e.target.checked;
+      });
+      box("gp-mode-break").addEventListener("change", (e) => {
+        box("gp-mode-focus").checked = !e.target.checked;
+      });
+      document.querySelector("form").addEventListener("input", render);
+      document.querySelector("form").addEventListener("change", render);
+      render();
+    </script>
+  </body>
+</html>

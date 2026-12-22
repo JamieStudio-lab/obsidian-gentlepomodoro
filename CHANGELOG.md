@@ -4,6 +4,35 @@ All notable changes to **Gentle Pomodoro** are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.6] — 2026-12-22
+
+**A fifth theme, Moon phases: a silver pixel-art moon that fills as you focus.**
+
+### Added
+
+- **Moon phases**, a new timer theme. Choose it under Settings → Timer → Theme.
+  The picker now reads Classic, Frosted glass, Frosted glass 2, Pixel city, Moon
+  phases. Your theme does not change on update.
+  - A silver moon in a night sky waxes from a thin crescent to full over a
+    focus, and wanes back over a break. The stars come out as it fills.
+  - The timer text sits on the moon and takes the opposite of what is behind
+    it, so it reads on both sides of the shadow: light on the dark side, dark
+    on the lit side.
+  - It is night from start to end, and the day/night badge is hidden in this
+    theme: the moon shows the same thing.
+  - In overtime the text turns plain, with a red clock that is a little smaller
+    than in other themes.
+  - While a session runs, the hidden clock appears in scan lines, row by row,
+    when you hover over the timer or tap it. With reduced motion on, it appears
+    without the effect.
+  - In the small 150px timer, or with a clock of 100 minutes or more, some text
+    may be harder to read.
+- **A pixel font for this theme only**:
+  [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans), SIL Open Font
+  License 1.1. It is built into the plugin, so nothing is downloaded. Our copy
+  is cut to basic Latin, with digits of equal width so the clock does not shift
+  as it ticks.
+
 ## [0.7.5] — 2026-12-12
 
 **Write the focus note while you focus.**

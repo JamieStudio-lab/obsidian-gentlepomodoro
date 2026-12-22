@@ -1,3 +1,15 @@
 # Dataview's bundle, byte for byte: tests/dataviewEngine.test.ts checks its sha1, so no
 # checkout may change its line endings.
 tests/fixtures/dataview/main.js -text
+
+# The approved Moon Phases drawing: tests/moonPhasesArt.test.ts checks its sha256.
+art/moon-phases/factory.js -text
+
+# Generated, and compared byte for byte with a fresh render.
+art/moon-phases/plates/*.json text eol=lf
+art/moon-phases/plates/*.css text eol=lf
+
+# The font and its licence as downloaded.
+art/fonts/pixelify-sans/OFL.txt -text
+*.ttf binary
+*.woff2 binary

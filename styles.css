@@ -3940,8 +3940,461 @@ body {
   }
 }
 
-/* ===== end of Theme 3: Pixel City. The rules below are shared chrome,
-   not the theme's; tests/designTokens.test.ts polices the theme up to here. ===== */
+/* ===== end of Theme 3: Pixel City. The rules below are not this theme's;
+   tests/designTokens.test.ts polices the theme up to here. ===== */
+
+/* =========================================================================
+   Theme 5: Moon Phases (pixel art)
+   -------------------------------------------------------------------------
+   The second raster theme: a silver moon in a night sky that waxes over a
+   focus and wanes over a break. It is night at both ends of the session; the
+   phase, not the sky, carries the progress.
+
+   The lit edge crosses the text, so no single ink can read on both sides of
+   it. The text is white and BLENDED instead: `difference` against the square
+   leaves it light on the dark side and turns it dark on the lit side, pixel
+   by pixel. Everything below that looks bare follows from that. Whatever is
+   drawn with the text goes through the blend too, so alpha in an ink costs
+   contrast on both sides, a text shadow smears the inverted edge, and a scrim
+   pulls the artwork toward the mid-tones, where difference has none to give.
+   ========================================================================= */
+.gp-theme-moon-phases {
+  --gp-font-display: "GP Pixelify Sans", var(--gp-font-rounded);
+  /* Ink: opaque white, all four. Size and weight carry the hierarchy here,
+     not alpha, and none may read --text-*: the blend would turn the user's
+     theme colour into another one. */
+  --gp-ink: #ffffff;
+  --gp-ink-dim: #ffffff;
+  --gp-ink-soft: #ffffff;
+  --gp-ink-faint: #ffffff;
+  --gp-ink-badge: #ffffff;
+  --gp-ink-shadow-lg: none;
+  --gp-ink-shadow: none;
+  --gp-ink-overtime: #ff6b6b;
+  --gp-ink-overtime-glow: none;
+
+  --gp-scrim-alpha: 0;
+  /* The sky's darkest tone, so a sliver at the clipped edge matches it. */
+  --gp-shape-base: #04060f;
+  --gp-shape-radius: var(--gp-radius-shape);
+  --gp-shadow-rgb: 0, 0, 0;
+}
+
+/* 55 plates, each an <img class="gp-art gp-moon-phases …"> from
+   moonPhasesArt.ts. The sky, the full moon and nine stars never change; the
+   rest is switched by the generated rules at the end of this block. */
+.gp-theme-moon-phases .gp-moon-phases {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated; /* 128px art on a larger square: hard pixels, no blur */
+  /* 128 art pixels across a 220px square is 1.72 screen pixels each, so the
+     centres of four screen columns and four rows lie EXACTLY on the edge
+     between two art pixels. Which of the two such a pixel shows is decided by
+     the last bit of the browser's arithmetic, and it changed from one repaint
+     to the next: whole columns of the moon flipping on their own (measured in
+     Obsidian, 15 frames in 60). 1/256 of a DEVICE pixel moves every centre
+     off every edge at any size, and moves nothing anyone can see; the two
+     rules after this one keep it 1/256 of a device pixel at 2x and 3x, where
+     1/256 of a CSS pixel would land on an edge again. Do not round it to 0. */
+  transform: translate(calc(1px / 256), calc(1px / 256));
+  z-index: 1; /* above the shape's base colour */
+  pointer-events: none;
+  user-select: none;
+}
+
+@media (min-resolution: 1.5dppx) {
+  .gp-theme-moon-phases .gp-moon-phases {
+    transform: translate(calc(1px / 512), calc(1px / 512));
+  }
+}
+
+@media (min-resolution: 2.5dppx) {
+  .gp-theme-moon-phases .gp-moon-phases {
+    transform: translate(calc(1px / 768), calc(1px / 768));
+  }
+}
+
+/* The blend goes on the CONTAINER. .gp-timer-content is a stacking context
+   (position + z-index), so it isolates its children: on the clock or the
+   label the same declaration has only the empty container to mix with and
+   does nothing. The container is a sibling of the shape, which is what puts
+   the artwork behind it in the same group. */
+.gp-theme-moon-phases .gp-timer-content {
+  mix-blend-mode: difference;
+}
+
+/* The badge sits in the blended container, so its pill and glyph would be
+   inverted with the text; the moon already says what it says. */
+.gp-theme-moon-phases .gp-daynight-indicator {
+  display: none;
+}
+
+/* The shadow-only breath in place of the 1.03x size pulse, which resamples a
+   bitmap every frame and shimmers on a pixel grid. Both guards are needed,
+   because this selector out-specifies two shared rules: the overtime glow
+   (overtime is still "running") and the reduced-motion `animation: none`. */
+@media (prefers-reduced-motion: no-preference) {
+  .gp-theme-moon-phases .gp-state-running:not(.gp-state-overtime) .gp-timer-shape {
+    animation-name: gp-gentle-pulse-glow;
+  }
+}
+
+/* Overtime ends the blend and writes in plain inks. It always sits at one end
+   of the session, so the ground is a single tone: the full moon after a focus,
+   the dark one after a break. A red put through `difference` would come out
+   cyan on the lit side. */
+.gp-theme-moon-phases .gp-state-overtime .gp-timer-content {
+  mix-blend-mode: normal;
+}
+
+/* After a focus: dark ink and a dark red, at least 5:1 on every lit tone under
+   the text. A break needs no rule of its own: the theme's white and its usual
+   light red are already the inks for the dark moon. */
+.gp-theme-moon-phases .gp-state-overtime.gp-mode-focus {
+  --gp-ink: #131a2b;
+  --gp-ink-dim: #131a2b;
+  --gp-ink-soft: #131a2b;
+  --gp-ink-faint: #131a2b;
+  --gp-ink-overtime: #960018;
+}
+
+/* The "+" makes the clock six characters wide, most of the moon at the shared
+   size, and its ends would leave the text zone for the limb and the sky. At
+   this size "+99:59" stays inside the zone (art/moon-phases/README.md). */
+.gp-theme-moon-phases .gp-timer-time.gp-overtime {
+  font-size: clamp(1.6rem, 21cqi, 2.8rem);
+}
+
+/* The running clock arrives as scan lines: eight rows from the top, and back
+   up when the pointer leaves. The rows are the clock's own box growing, with
+   its bottom margin giving back what the box takes, so nothing around it
+   moves. Not `clip-path`: Obsidian's review flags it (DESIGN.md entry 6,
+   item 4).
+
+   ONE number is stepped, --gp-moon-rows from 0 to 1, and the height and the
+   margin are both worked out from it. Stepping the two lengths themselves
+   looked the same and was wrong twice: coming from another theme the height
+   had no start value (`none`) and went at once while the margin stepped, so
+   the lines under the clock jumped; and `1em` is a new length whenever the
+   font size changes (overtime, a rotated phone), so a clock in plain view
+   was cut while its box caught up. Registered, or it could not be stepped;
+   its initial value 1 is what every other theme's clock has.
+
+   Alpha is never part-way, because a half-faded glyph is a mid-tone and
+   `difference` has nothing to give it: opacity only switches, at once when the
+   clock is shown and after the last row when it is hidden. It is 0 at rest so
+   that a change of theme mid-session finds the clock already hidden.
+   Transitions, not an animation, so nothing plays when the panel opens.
+   Under reduced motion none of this applies and the shared reveal stands. */
+@property --gp-moon-rows {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gp-theme-moon-phases .gp-timer-time {
+    overflow: hidden;
+    max-height: calc(var(--gp-moon-rows) * 1em); /* one line: line-height is 1 */
+    margin-bottom: calc(0.65rem + (1 - var(--gp-moon-rows)) * 1em);
+    transition:
+      --gp-moon-rows 0.4s steps(8, end),
+      opacity 0s,
+      color 0.25s ease;
+  }
+
+  .gp-theme-moon-phases .gp-state-running .gp-timer-time {
+    --gp-moon-rows: 0;
+    opacity: 0;
+    transition:
+      --gp-moon-rows 0.4s steps(8, end),
+      opacity 0s linear 0.4s,
+      color 0.25s ease;
+  }
+
+  @media (hover: hover) {
+    .gp-theme-moon-phases .gp-timer-visual:hover .gp-timer-time {
+      --gp-moon-rows: 1;
+      opacity: 1;
+      transition:
+        --gp-moon-rows 0.4s steps(8, end),
+        opacity 0s,
+        color 0.25s ease;
+    }
+  }
+
+  @media (hover: none) and (pointer: coarse) {
+    .gp-theme-moon-phases .gp-timer-visual.gp-peek .gp-timer-time {
+      --gp-moon-rows: 1;
+      opacity: 1;
+      transition:
+        --gp-moon-rows 0.4s steps(8, end),
+        opacity 0s,
+        color 0.25s ease;
+    }
+  }
+}
+
+/* The two small lines, a step larger than the shared sizes. This is a pixel
+   face: at the shared 12px its digits are three or four pixels wide, and "Ends
+   15:30" is the only time on the square while a session runs. */
+.gp-theme-moon-phases .gp-end-time {
+  font-size: clamp(0.8rem, 8cqi, 1rem);
+}
+
+.gp-theme-moon-phases .gp-total-time {
+  font-size: clamp(0.75rem, 10cqi, 1.1rem);
+}
+
+/* The shared reveals stop at 0.8, which is alpha in the ink again. Same gates
+   as theirs, one class more specific: the touch one comes later in the file. */
+@media (hover: hover) {
+  .gp-theme-moon-phases .gp-timer-visual:hover .gp-total-time {
+    opacity: 1;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .gp-theme-moon-phases .gp-timer-visual.gp-peek .gp-total-time {
+    opacity: 1;
+  }
+}
+
+/* Generated: art/moon-phases/plates/rules.css, pasted whole. Change
+   art/moon-phases/render.mjs and paste again; a test compares the two.
+
+   Five star waves come out, and the dark side goes in 48 slices from right to
+   left. A slice switches 100,000 times more steeply than a star fades: a slice
+   that is half gone is a mid-tone band under the text, where the blend has no
+   contrast to give. No plate has a transition: --gp-progress is already eased
+   on .gp-timer-visual. */
+.gp-theme-moon-phases .gp-moon-phases-stars-1 {
+  opacity: clamp(0, (var(--gp-progress) - 0.1) * 100, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-stars-2 {
+  opacity: clamp(0, (var(--gp-progress) - 0.28) * 100, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-stars-3 {
+  opacity: clamp(0, (var(--gp-progress) - 0.46) * 100, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-stars-4 {
+  opacity: clamp(0, (var(--gp-progress) - 0.64) * 100, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-stars-5 {
+  opacity: clamp(0, (var(--gp-progress) - 0.82) * 100, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-01 {
+  opacity: clamp(0, (1 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-02 {
+  opacity: clamp(0, (2 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-03 {
+  opacity: clamp(0, (3 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-04 {
+  opacity: clamp(0, (4 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-05 {
+  opacity: clamp(0, (5 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-06 {
+  opacity: clamp(0, (6 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-07 {
+  opacity: clamp(0, (7 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-08 {
+  opacity: clamp(0, (8 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-09 {
+  opacity: clamp(0, (9 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-10 {
+  opacity: clamp(0, (10 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-11 {
+  opacity: clamp(0, (11 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-12 {
+  opacity: clamp(0, (12 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-13 {
+  opacity: clamp(0, (13 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-14 {
+  opacity: clamp(0, (14 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-15 {
+  opacity: clamp(0, (15 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-16 {
+  opacity: clamp(0, (16 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-17 {
+  opacity: clamp(0, (17 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-18 {
+  opacity: clamp(0, (18 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-19 {
+  opacity: clamp(0, (19 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-20 {
+  opacity: clamp(0, (20 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-21 {
+  opacity: clamp(0, (21 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-22 {
+  opacity: clamp(0, (22 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-23 {
+  opacity: clamp(0, (23 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-24 {
+  opacity: clamp(0, (24 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-25 {
+  opacity: clamp(0, (25 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-26 {
+  opacity: clamp(0, (26 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-27 {
+  opacity: clamp(0, (27 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-28 {
+  opacity: clamp(0, (28 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-29 {
+  opacity: clamp(0, (29 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-30 {
+  opacity: clamp(0, (30 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-31 {
+  opacity: clamp(0, (31 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-32 {
+  opacity: clamp(0, (32 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-33 {
+  opacity: clamp(0, (33 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-34 {
+  opacity: clamp(0, (34 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-35 {
+  opacity: clamp(0, (35 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-36 {
+  opacity: clamp(0, (36 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-37 {
+  opacity: clamp(0, (37 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-38 {
+  opacity: clamp(0, (38 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-39 {
+  opacity: clamp(0, (39 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-40 {
+  opacity: clamp(0, (40 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-41 {
+  opacity: clamp(0, (41 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-42 {
+  opacity: clamp(0, (42 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-43 {
+  opacity: clamp(0, (43 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-44 {
+  opacity: clamp(0, (44 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-45 {
+  opacity: clamp(0, (45 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-46 {
+  opacity: clamp(0, (46 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-47 {
+  opacity: clamp(0, (47 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-moon-phases .gp-moon-phases-shadow-48 {
+  opacity: clamp(0, (48 / 48 - var(--gp-progress)) * 10000000, 1);
+}
+
+/* The shared ease on --gp-progress (.gp-timer-visual) is off here under
+   reduced motion: without this, Skip and Reset sweep a hard shadow edge across
+   the moon in 0.8 s for a user who asked for reduced motion. It is the only
+   transition on that element, so nothing else is lost. */
+@media (prefers-reduced-motion: reduce) {
+  .gp-theme-moon-phases .gp-timer-visual {
+    transition: none;
+  }
+}
+
+/* ===== end of Theme 5: Moon Phases. ===== */
 
 /* In-view daily-goal progress line. Hidden on desktop (the status bar carries
    it there); revealed on mobile, where Obsidian hides the status bar entirely.

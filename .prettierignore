@@ -6,3 +6,7 @@ data.json
 .claude
 # A copy of Dataview's bundle, kept byte for byte (tests/dataviewEngine.ts)
 tests/fixtures/dataview
+# Scratch files of the build process (git-ignored by their own .gitignore)
+.superpowers
+# The approved Moon Phases drawing, kept byte for byte (tests/moonPhasesArt.test.ts)
+art/moon-phases/factory.js

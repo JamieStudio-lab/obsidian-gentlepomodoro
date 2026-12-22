@@ -10,3 +10,9 @@ declare module "*.png" {
   const url: string;
   export default url;
 }
+
+// The Moon Phases font (moonPhasesFont.ts), too.
+declare module "*.woff2" {
+  const url: string;
+  export default url;
+}

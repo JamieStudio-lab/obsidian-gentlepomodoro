@@ -607,9 +607,14 @@ describe("the view's wiring", () => {
   describe("the panel changing windows", () => {
     const method = between("private panelChangedWindows(): void {", "private updateCompactClass()");
 
-    it("does nothing when the panel is on the window in use", () => {
+    // The font call alone may stand above the guard: with music off the window
+    // in use is not always the one the panel came from (moonPhasesFont.test.ts).
+    it("does nothing to the music when the panel is on the window in use", () => {
+      const start =
+        "private panelChangedWindows(): void { registerMoonFont(this.containerEl.doc); ";
+      expect(method.startsWith(start)).toBe(true);
       expect(method.indexOf("if (this.containerEl.win === this.frameWindow.win) return;")).toBe(
-        "private panelChangedWindows(): void { ".length
+        start.length
       );
     });
 

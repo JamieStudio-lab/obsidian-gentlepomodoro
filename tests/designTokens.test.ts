@@ -252,6 +252,7 @@ describe("theme independence", () => {
     "frosted-glass": { family: "glass", nodes: /gp-(?:glass|orb)/ },
     "frosted-glass-2": { family: "glass", nodes: /gp-(?:glass|orb)/ },
     "pixel-city": { family: "pixel plates", nodes: /gp-pixel-city/ },
+    "moon-phases": { family: "moon plates", nodes: /gp-moon-phases/ },
   } as const;
 
   it("never lets one theme's selector name another family's classes", () => {
@@ -678,6 +679,9 @@ describe("raw values outside the scale", () => {
             "--gp-review-ring-start",
             "--gp-review-ring-end",
             "--gp-review-ring-ink",
+            // Moon phases' scan-line reveal (0.7.6): the one stepped number,
+            // set on the clock it sizes; registered beside the theme's block.
+            "--gp-moon-rows",
           ].includes(t)
       );
     expect([...new Set(stray)], "declare it in :root, or list it as a scoped exception").toEqual(
