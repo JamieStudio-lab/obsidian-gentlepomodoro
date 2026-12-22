@@ -43,6 +43,9 @@ const metrics = (): Metrics =>
 type FakeDoc = Document & { fonts: Set<FontFace> };
 const fakeDoc = (defaultView: unknown = null): FakeDoc =>
   ({ fonts: new Set<FontFace>(), defaultView }) as unknown as FakeDoc;
+/** A document in an open window that cannot make a face: the tests pass their own. */
+const openDoc = (): FakeDoc & { defaultView: { closed: boolean } } =>
+  fakeDoc({ closed: false }) as FakeDoc & { defaultView: { closed: boolean } };
 
 function fakeFace(opts: { fail?: boolean } = {}): FontFace {
   const face = {
@@ -103,36 +106,37 @@ describe("the font file", () => {
     expect(digitsKernedWithWhatFollows).toEqual([]);
   });
 
-  // The face's own 5 is its S with the upper bowl closed, so "15:30" read as
-  // "18:30". redraw.py draws another, in the old one's box, and has to run on
-  // the subset before tabular.py writes metrics.json from the finished file.
   // Everything the square can say in English: a character the file lacks is
   // drawn in the fallback face, two typefaces in one clock, and nothing fails.
   it("holds Basic Latin whole, and so every character the timer writes", () => {
     let basicLatin = "";
     for (let c = 0x20; c <= 0x7e; c++) basicLatin += String.fromCharCode(c);
     expect(metrics().characters).toBe(basicLatin);
-    for (const said of [
-      "+00:00",
-      "Focus",
-      "Break",
-      "Long break",
-      "Total: 1h 5m",
-      "Ends 12:30 PM (+1 day)",
-    ])
+    for (const said of ["+00:00", "Focus", "Rest", "Total: 127:10", "Ends 12:30 PM (+1 day)"])
       for (const ch of said) expect(metrics().characters, `"${ch}" of "${said}"`).toContain(ch);
   });
 
   // OFL 1.1, condition 2: each copy carries the copyright notice and the
   // licence. A user's copy is main.js, and OFL.txt is not installed with it.
   it("carries the whole licence in the module that carries the font", () => {
-    const source = text("moonPhasesFont.ts").replace(/^ \* ?/gm, "");
-    const lines = readFileSync(resolve(fontDir, "OFL.txt"), "utf8").split(/\r?\n/);
-    expect(lines.length).toBeGreaterThan(80);
-    for (const line of lines.filter((l) => l.trim() !== ""))
-      expect(source).toContain(line.trimEnd());
+    const licence = readFileSync(resolve(fontDir, "OFL.txt"), "utf8").replace(/\r/g, "");
+    expect(licence.split("\n").length).toBeGreaterThan(80);
+    // As one text, in order: every line being somewhere would pass a shuffle.
+    const squeeze = (t: string): string => t.replace(/[ \t]+$/gm, "").trim();
+    const source = text("moonPhasesFont.ts").replace(/^ \*(?: |$)/gm, "");
+    expect(squeeze(source)).toContain(squeeze(licence));
   });
 
+  // The licence is a comment, and a user's copy is what the compiler writes.
+  it("the build keeps comments", () => {
+    const tsconfig = text("tsconfig.json");
+    expect(tsconfig).not.toMatch(/"removeComments"\s*:\s*true/);
+    expect(text("rollup.config.mjs")).not.toMatch(/terser|minify|comments:\s*false/);
+  });
+
+  // The face's own 5 is its S with the upper bowl closed, so "15:30" read as
+  // "18:30". redraw.py draws another, in the old one's box, and has to run on
+  // the subset before tabular.py writes metrics.json from the finished file.
   it("ships the redrawn 5", () => {
     const script = readFileSync(resolve(fontDir, "subset.sh"), "utf8");
     const at = (name: string): number => script.indexOf(`"$dir/${name}" "$dir/GP-PixelifySans`);
@@ -248,17 +252,20 @@ describe("unregisterMoonFonts", () => {
 
   it("takes back every face it added, from every document", async () => {
     const font = await fresh();
-    const [one, two] = [fakeDoc(), fakeDoc()];
+    const [one, two] = [openDoc(), openDoc()];
+    const theirs = fakeFace(); // another plugin's face: not ours to take
+    one.fonts.add(theirs);
     font.registerMoonFont(one, () => fakeFace());
     font.registerMoonFont(two, () => fakeFace());
     await settle();
-    expect([one.fonts.size, two.fonts.size]).toEqual([1, 1]);
+    expect([one.fonts.size, two.fonts.size]).toEqual([2, 1]);
     font.unregisterMoonFonts();
-    expect([one.fonts.size, two.fonts.size]).toEqual([0, 0]);
+    expect([...one.fonts]).toEqual([theirs]);
+    expect(two.fonts.size).toBe(0);
   });
 
   it("five disables and enables leave one face, not five", async () => {
-    const doc = fakeDoc();
+    const doc = openDoc();
     for (let load = 0; load < 5; load++) {
       const font = await fresh();
       font.registerMoonFont(doc, () => fakeFace());
@@ -270,7 +277,7 @@ describe("unregisterMoonFonts", () => {
 
   it("a load that lands after unload adds nothing", async () => {
     const font = await fresh();
-    const doc = fakeDoc();
+    const doc = openDoc();
     font.registerMoonFont(doc, () => fakeFace());
     font.unregisterMoonFonts();
     await settle();
@@ -279,7 +286,7 @@ describe("unregisterMoonFonts", () => {
 
   it("a set that refuses does not throw, and the others are still emptied", async () => {
     const font = await fresh();
-    const [closed, open] = [fakeDoc(), fakeDoc()];
+    const [closed, open] = [openDoc(), openDoc()];
     font.registerMoonFont(closed, () => fakeFace());
     font.registerMoonFont(open, () => fakeFace());
     await settle();
@@ -297,13 +304,31 @@ describe("unregisterMoonFonts", () => {
     }).not.toThrow();
   });
 
+  // A pop-out that has closed: its document must not be held until unload.
+  it("forgets a closed window at the next registration, and keeps the open ones", async () => {
+    const font = await fresh();
+    const [popout, main, later] = [openDoc(), openDoc(), openDoc()];
+    let deletes = 0;
+    font.registerMoonFont(popout, () => fakeFace());
+    font.registerMoonFont(main, () => fakeFace());
+    await settle();
+    popout.defaultView.closed = true;
+    popout.fonts.delete = () => (deletes++, true);
+    font.registerMoonFont(later, () => fakeFace());
+    await settle();
+    font.unregisterMoonFonts();
+    expect(deletes, "the closed window was already forgotten").toBe(0);
+    expect([main.fonts.size, later.fonts.size]).toEqual([0, 0]);
+  });
+
   it("the plugin calls it when it unloads", () => {
-    const main = text("main.ts").replace(/\s+/g, " ");
+    const main = text("main.ts")
+      .replace(/^\s*\/\/.*$/gm, "")
+      .replace(/\s+/g, " ");
     expect(main).toContain('import { unregisterMoonFonts } from "./moonPhasesFont";');
-    const unload =
-      /override onunload\(\) \{(.*?)\n?\} /.exec(main)?.[1] ??
-      main.slice(main.indexOf("override onunload()"));
-    expect(unload.slice(0, 1200)).toContain("unregisterMoonFonts();");
+    expect(main).toMatch(
+      /override onunload\(\) \{ this\.api = undefined; this\.unloaded = true; setTimeMarkerSource\(\(\) => false\); unregisterMoonFonts\(\);/
+    );
   });
 });
 

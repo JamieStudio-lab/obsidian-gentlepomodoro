@@ -679,6 +679,9 @@ describe("raw values outside the scale", () => {
             "--gp-review-ring-start",
             "--gp-review-ring-end",
             "--gp-review-ring-ink",
+            // Moon phases' scan-line reveal (0.7.6): the one stepped number,
+            // set on the clock it sizes; registered beside the theme's block.
+            "--gp-moon-rows",
           ].includes(t)
       );
     expect([...new Set(stray)], "declare it in :root, or list it as a scoped exception").toEqual(

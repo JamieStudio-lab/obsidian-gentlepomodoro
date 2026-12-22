@@ -163,8 +163,9 @@ describe("overtime", () => {
   }
 
   it("turns the blend off", () => {
-    expect(rule(`${THEME} .gp-state-overtime .gp-timer-content`)).toMatch(
-      /mix-blend-mode:\s*normal;/
+    // The whole body: a second declaration after it would turn the blend back on.
+    expect(rule(`${THEME} .gp-state-overtime .gp-timer-content`).trim()).toBe(
+      "mix-blend-mode: normal;"
     );
   });
 
@@ -585,20 +586,50 @@ describe("agreement with the stylesheet and the build", () => {
   });
 
   it("shows the plates, unsmoothed, only inside the theme", () => {
+    // The whole list, each declaration once: a search finds `width: 100%`
+    // inside `max-width: 100%` and the first of two `position`s. Stacked on
+    // the square and filling it (in normal flow only the first plate, the
+    // full moon, would show); no opacity, filter or blend, each of which is a
+    // mid-tone under the text.
     const shared = rule(SHARED, [], 3); // and its shift at 2x and at 3x
-    expect(shared).toMatch(/display:\s*block;/);
-    expect(shared).toMatch(/image-rendering:\s*pixelated;/);
-    expect(shared).toMatch(/object-fit:\s*cover;/);
-    expect(shared).toMatch(/z-index:\s*1;/);
-    // Stacked on the square and filling it: in normal flow only the first
-    // plate, the full moon, would show.
-    expect(shared).toMatch(/position:\s*absolute;/);
-    expect(shared).toMatch(/inset:\s*0;/);
-    expect(shared).toMatch(/width:\s*100%;/);
-    expect(shared).toMatch(/height:\s*100%;/);
-    // A half-clear or softened plate is a mid-tone under the text.
-    expect(shared).not.toMatch(/opacity|filter|mix-blend-mode/);
+    const declarations = shared
+      .split(";")
+      .map((d) => d.trim().replace(/\s+/g, " "))
+      .filter(Boolean);
+    expect(declarations).toEqual([
+      "display: block",
+      "position: absolute",
+      "inset: 0",
+      "width: 100%",
+      "height: 100%",
+      "object-fit: cover",
+      "image-rendering: pixelated",
+      "transform: translate(calc(1px / 256), calc(1px / 256))",
+      "z-index: 1",
+      "pointer-events: none",
+      "user-select: none",
+    ]);
     for (const r of plateRules) expect(namesClass(r.sel, "gp-theme-moon-phases"), r.sel).toBe(true);
+  });
+
+  // A later rule that reaches the plates another way (`.gp-art`, `img`, the
+  // shape's children) would win over the shared rule and pass every test that
+  // reads only that rule: no shift, no position, a blur.
+  it("no other rule of the theme reaches the plates", () => {
+    const reaching = rules
+      .filter((r) => namesClass(r.sel, "gp-theme-moon-phases"))
+      .filter((r) => /\.gp-art\b|\bimg\b|\.gp-timer-shape\s*>|\.gp-timer-shape\s+\*/.test(r.sel))
+      .map((r) => r.sel);
+    expect(reaching).toEqual([]);
+    const moving = rules
+      .filter((r) => namesClass(r.sel, "gp-theme-moon-phases"))
+      .filter((r) => /(^|[\s;{])(transform|translate|scale|rotate|zoom)\s*:/.test(r.body))
+      .map((r) => `${r.context.join()} ${r.sel}`.trim());
+    expect(moving).toEqual([
+      SHARED,
+      `@media (min-resolution: 1.5dppx) ${SHARED}`,
+      `@media (min-resolution: 2.5dppx) ${SHARED}`,
+    ]);
   });
 
   // 128 art pixels on a square that is no multiple of 128: where a screen
@@ -684,74 +715,106 @@ describe("agreement with the stylesheet and the build", () => {
   const reducedMotion = "@media (prefers-reduced-motion: reduce)";
   const stillSelector = ".gp-theme-moon-phases .gp-timer-visual";
   const scanSelector = ".gp-theme-moon-phases .gp-timer-time";
+  /** The reveal's four rules, the only ones of the theme that may carry a transition. */
+  const REVEAL = [
+    scanSelector,
+    ".gp-theme-moon-phases .gp-state-running .gp-timer-time",
+    ".gp-theme-moon-phases .gp-timer-visual:hover .gp-timer-time",
+    ".gp-theme-moon-phases .gp-timer-visual.gp-peek .gp-timer-time",
+  ];
   const isStill = (r: (typeof rules)[number]): boolean =>
     r.sel === stillSelector && r.context.join() === reducedMotion;
 
   it("puts no transition on any plate, or anywhere else in the theme", () => {
     const own = rules.filter((r) => namesClass(r.sel, "gp-theme-moon-phases"));
     expect(own.length).toBeGreaterThan(plateRules.length);
-    for (const r of own.filter((r) => !isStill(r) && !r.sel.endsWith(" .gp-timer-time")))
+    for (const r of own.filter((r) => !isStill(r) && !REVEAL.includes(r.sel)))
       expect(r.body, r.sel).not.toMatch(/transition/);
   });
 
   // The clock's reveal: rows from the top, in steps, and only where motion is
-  // welcome. The rows are the clock's box growing; opacity only ever switches.
+  // welcome. One registered number is stepped and sizes the clock's box and
+  // its margin; opacity only ever switches. Whole bodies, so that a second
+  // declaration cannot win unseen.
   describe("the running clock's scan-line reveal", () => {
     const motion = "@media (prefers-reduced-motion: no-preference)";
-    const one = (sel: string, context: string[]): string => {
+    const body = (sel: string, context: string[]): string[] => {
       const found = rules.filter((r) => r.sel === sel);
       expect(found.length, sel).toBe(1);
       expect(found[0].context, sel).toEqual(context);
-      return found[0].body.replace(/\s+/g, " ");
+      return found[0].body
+        .split(";")
+        .map((d) => d.trim().replace(/\s+/g, " "))
+        .filter(Boolean);
     };
-    const wipe = "max-height 0.4s steps(8, end), margin-bottom 0.4s steps(8, end)";
-    const reveals: [string, string][] = [
-      [`${THEME} .gp-timer-visual:hover .gp-timer-time`, "@media (hover: hover)"],
-      [
-        `${THEME} .gp-timer-visual.gp-peek .gp-timer-time`,
-        "@media (hover: none) and (pointer: coarse)",
-      ],
+    const step = "--gp-moon-rows 0.4s steps(8, end)";
+    const shown = [
+      "--gp-moon-rows: 1",
+      "opacity: 1",
+      `transition: ${step}, opacity 0s, color 0.25s ease`,
     ];
+    const hiddenSel = `${THEME} .gp-state-running .gp-timer-time`;
+    const hoverSel = `${THEME} .gp-timer-visual:hover .gp-timer-time`;
+    const peekSel = `${THEME} .gp-timer-visual.gp-peek .gp-timer-time`;
 
-    it("shows the clock as a clipped box one line tall", () => {
-      const shown = one(scanSelector, [motion]);
-      expect(shown).toContain("overflow: hidden;");
-      expect(shown).toContain("max-height: 1em;");
-      expect(shown).toContain(`transition: ${wipe}, opacity 0s, color 0.25s ease;`);
+    it("registers the number, at 1: every other theme's clock is whole", () => {
+      const registered = /@property\s+--gp-moon-rows\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+      expect(registered.replace(/\s+/g, " ").trim()).toBe(
+        'syntax: "<number>"; inherits: false; initial-value: 1;'
+      );
+    });
+
+    it("sizes the clock's one line and its margin from that number, so nothing moves", () => {
+      expect(body(scanSelector, [motion])).toEqual([
+        "overflow: hidden",
+        "max-height: calc(var(--gp-moon-rows) * 1em)",
+        "margin-bottom: calc(0.65rem + (1 - var(--gp-moon-rows)) * 1em)",
+        `transition: ${step}, opacity 0s, color 0.25s ease`,
+      ]);
       // The shared clock is one line of line-height 1 with this margin under it.
       const shared = rules.filter((r) => r.sel === ".gp-timer-time" && r.context.length === 0);
       expect(shared[0].body).toMatch(/line-height:\s*1;/);
       expect(shared[0].body).toMatch(/margin-bottom:\s*0\.65rem;/);
     });
 
-    it("hides it by height, with the margin giving the height back so nothing moves", () => {
-      const hidden = one(`${THEME} .gp-state-running .gp-timer-time`, [motion]);
-      expect(hidden).toContain("max-height: 0;");
-      expect(hidden).toContain("margin-bottom: calc(0.65rem + 1em);");
+    // Lengths in em are new lengths whenever the font size changes, and
+    // `max-height: none` in another theme is nothing to step from.
+    it("steps the number and never a length", () => {
+      for (const r of rules.filter((r) => r.sel.endsWith(" .gp-timer-time")))
+        expect(r.body, r.sel).not.toMatch(/transition:[^;]*(max-height|margin|height)/);
     });
 
     // At rest 0, so a change of theme mid-session finds the clock hidden; and
     // only after the last row, so the rows are not cut short.
-    it("switches opacity and never eases it: off after the wipe, on at once", () => {
-      const hidden = one(`${THEME} .gp-state-running .gp-timer-time`, [motion]);
-      expect(hidden).toContain("opacity: 0;");
-      expect(hidden).toContain(`transition: ${wipe}, opacity 0s linear 0.4s, color 0.25s ease;`);
-      for (const [sel, gate] of reveals) {
-        const body = one(sel, [motion, gate]);
-        expect(body, sel).toContain("opacity: 1;");
-        expect(body, sel).toContain(`transition: ${wipe}, opacity 0s, color 0.25s ease;`);
-      }
+    it("hides it at 0 rows, with opacity off only after the wipe", () => {
+      expect(body(hiddenSel, [motion])).toEqual([
+        "--gp-moon-rows: 0",
+        "opacity: 0",
+        `transition: ${step}, opacity 0s linear 0.4s, color 0.25s ease`,
+      ]);
     });
 
-    it("on hover and on a touch peek the box and its margin come back", () => {
-      for (const [sel, gate] of reveals) {
-        const body = one(sel, [motion, gate]);
-        expect(body, sel).toContain("max-height: 1em;");
-        expect(body, sel).toContain("margin-bottom: 0.65rem;");
-      }
+    it("on hover and on a touch peek it is whole again, with opacity on at once", () => {
+      expect(body(hoverSel, [motion, "@media (hover: hover)"])).toEqual(shown);
+      expect(body(peekSel, [motion, "@media (hover: none) and (pointer: coarse)"])).toEqual(shown);
     });
 
-    // Obsidian's review flags it as partly supported (DESIGN.md entry 4).
+    // One more rule on the clock (a fade, a duration) would win or add to
+    // these and pass them all.
+    it("these four and the overtime size are the theme's only rules on the clock", () => {
+      const onClock = rules
+        .filter((r) => namesClass(r.sel, "gp-theme-moon-phases") && /\.gp-timer-time/.test(r.sel))
+        .map((r) => r.sel);
+      expect(onClock).toEqual([
+        `${THEME} .gp-timer-time.gp-overtime`,
+        scanSelector,
+        hiddenSel,
+        hoverSel,
+        peekSel,
+      ]);
+    });
+
+    // Obsidian's review flags it as partly supported (DESIGN.md entry 6, item 4).
     it("uses no clip-path anywhere in the stylesheet", () => {
       expect(css).not.toMatch(/clip-path/);
     });

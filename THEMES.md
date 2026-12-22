@@ -317,14 +317,17 @@ reaches from source x 16 to 112, past the zone on both sides.
 **The clock's reveal.** In this theme the running clock comes in as scan
 lines: eight rows from the top in `0.4s steps(8, end)`, on hover or on the
 touch peek, and back up when the pointer leaves. The rows are the clock's own
-box: `overflow: hidden` with `max-height` stepping between `0` and `1em`, and
-`margin-bottom` stepping the other way by the same amount, so nothing around
+box: `overflow: hidden`, with `max-height` and `margin-bottom` both worked out
+from one registered number, `--gp-moon-rows`, stepped between 0 and 1. The
+margin gives back what the box takes, so nothing around
 it moves. It is not `clip-path`, which Obsidian's review flags. A fade would
 pass through half-transparent text, which `difference` turns into a mid-tone,
 so opacity only switches: on at once when the clock is shown, off after the
 last row when it is hidden, and 0 at rest, so a change of theme mid-session
 finds the clock already hidden. These are transitions, so nothing plays when
-the panel opens.
+the panel opens. Step the number, never the lengths: a length in `em` changes
+with the font size and would be stepped then too, cutting a visible clock, and
+another theme's `max-height: none` is nothing to step from.
 All of it sits inside `prefers-reduced-motion: no-preference`; under reduced
 motion the shared opacity reveal stands. The overtime total keeps the shared
 reveal.

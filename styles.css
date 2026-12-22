@@ -4072,43 +4072,56 @@ body {
 /* The running clock arrives as scan lines: eight rows from the top, and back
    up when the pointer leaves. The rows are the clock's own box growing, with
    its bottom margin giving back what the box takes, so nothing around it
-   moves. Not `clip-path`: Obsidian's review flags it (DESIGN.md entry 4).
+   moves. Not `clip-path`: Obsidian's review flags it (DESIGN.md entry 6,
+   item 4).
+
+   ONE number is stepped, --gp-moon-rows from 0 to 1, and the height and the
+   margin are both worked out from it. Stepping the two lengths themselves
+   looked the same and was wrong twice: coming from another theme the height
+   had no start value (`none`) and went at once while the margin stepped, so
+   the lines under the clock jumped; and `1em` is a new length whenever the
+   font size changes (overtime, a rotated phone), so a clock in plain view
+   was cut while its box caught up. Registered, or it could not be stepped;
+   its initial value 1 is what every other theme's clock has.
+
    Alpha is never part-way, because a half-faded glyph is a mid-tone and
    `difference` has nothing to give it: opacity only switches, at once when the
    clock is shown and after the last row when it is hidden. It is 0 at rest so
    that a change of theme mid-session finds the clock already hidden.
    Transitions, not an animation, so nothing plays when the panel opens.
    Under reduced motion none of this applies and the shared reveal stands. */
+@property --gp-moon-rows {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .gp-theme-moon-phases .gp-timer-time {
     overflow: hidden;
-    max-height: 1em; /* the clock's one line: line-height is 1 */
+    max-height: calc(var(--gp-moon-rows) * 1em); /* one line: line-height is 1 */
+    margin-bottom: calc(0.65rem + (1 - var(--gp-moon-rows)) * 1em);
     transition:
-      max-height 0.4s steps(8, end),
-      margin-bottom 0.4s steps(8, end),
+      --gp-moon-rows 0.4s steps(8, end),
       opacity 0s,
       color 0.25s ease;
   }
 
   .gp-theme-moon-phases .gp-state-running .gp-timer-time {
-    max-height: 0;
-    margin-bottom: calc(0.65rem + 1em);
+    --gp-moon-rows: 0;
     opacity: 0;
     transition:
-      max-height 0.4s steps(8, end),
-      margin-bottom 0.4s steps(8, end),
+      --gp-moon-rows 0.4s steps(8, end),
       opacity 0s linear 0.4s,
       color 0.25s ease;
   }
 
   @media (hover: hover) {
     .gp-theme-moon-phases .gp-timer-visual:hover .gp-timer-time {
-      max-height: 1em;
-      margin-bottom: 0.65rem;
+      --gp-moon-rows: 1;
       opacity: 1;
       transition:
-        max-height 0.4s steps(8, end),
-        margin-bottom 0.4s steps(8, end),
+        --gp-moon-rows 0.4s steps(8, end),
         opacity 0s,
         color 0.25s ease;
     }
@@ -4116,12 +4129,10 @@ body {
 
   @media (hover: none) and (pointer: coarse) {
     .gp-theme-moon-phases .gp-timer-visual.gp-peek .gp-timer-time {
-      max-height: 1em;
-      margin-bottom: 0.65rem;
+      --gp-moon-rows: 1;
       opacity: 1;
       transition:
-        max-height 0.4s steps(8, end),
-        margin-bottom 0.4s steps(8, end),
+        --gp-moon-rows 0.4s steps(8, end),
         opacity 0s,
         color 0.25s ease;
     }

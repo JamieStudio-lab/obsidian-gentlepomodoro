@@ -125,7 +125,7 @@ const registered = new WeakSet<Document>();
  * run again, so without taking them back each disable and enable, and each
  * update, would leave one more copy behind.
  */
-const added: Array<{ fonts: FontFaceSet; face: FontFace }> = [];
+const added: Array<{ doc: Document; fonts: FontFaceSet; face: FontFace }> = [];
 
 /** Set by `unregisterMoonFonts`: a load that lands after unload adds nothing. */
 let unloaded = false;
@@ -140,6 +140,7 @@ export function registerMoonFont(
     makeFace(doc, family, source)
 ): void {
   try {
+    forgetClosedWindows();
     if (registered.has(doc)) return;
     registered.add(doc);
     const face = make(MOON_FONT_FAMILY, `url(${pixelifySans})`);
@@ -149,7 +150,7 @@ export function registerMoonFont(
       .then(() => {
         if (unloaded) return;
         addFace(doc.fonts, face);
-        added.push({ fonts: doc.fonts, face });
+        added.push({ doc, fonts: doc.fonts, face });
       })
       .catch(warnFailed);
   } catch (err) {
@@ -171,6 +172,18 @@ function makeFace(doc: Document, family: string, source: string): FontFace {
 /** TypeScript's DOM library leaves out the set's own `add`. */
 function addFace(fonts: FontFaceSet, face: FontFace): void {
   (fonts as FontFaceSet & { add(face: FontFace): unknown }).add(face);
+}
+
+/**
+ * Drops the record of a pop-out that has closed: its fonts went with it, and
+ * holding its document here would keep the whole window in memory until the
+ * plugin unloads.
+ */
+function forgetClosedWindows(): void {
+  for (let i = added.length - 1; i >= 0; i--) {
+    const win = added[i].doc.defaultView;
+    if (!win || win.closed) added.splice(i, 1);
+  }
 }
 
 /**

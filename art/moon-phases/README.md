@@ -99,7 +99,7 @@ take the bold tones out of most of the moon.
 
 Two cases reach past it: a running clock of 100 minutes or more (`120:00` is as
 wide as the old overtime clock), and the 150px compact square, where the lines
-under the clock do not shrink with it.
+under the clock shrink less than the square does.
 
 The two tables were measured with the lines under the clock at the shared
 sizes. The theme has since made the end time and the total line a step larger
