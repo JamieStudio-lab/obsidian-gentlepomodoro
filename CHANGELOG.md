@@ -6,13 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [0.7.7] — 2026-12-22
 
-**Pixel city, redrawn: one whole day over the rooftops as you focus.**
+**A sixth theme, Pixel city 2: one whole day over the rooftops as you focus.
+Pixel city stays, with a livelier afternoon sky.**
 
-### Changed
+### Added
 
-- **The Pixel city theme has new artwork.** A focus now runs from dawn to
-  midnight, and the colour changes far more than before: a pink dawn, a blue
-  noon, an orange sunset, a violet dusk, a navy night.
+- **A new theme, Pixel city 2.** A focus runs from dawn to midnight: a pink
+  dawn, a blue noon, an orange sunset, a violet dusk, a navy night.
   - The sun crosses the sky and sets behind the city, clouds drift, and the
     moon rises. Windows and string lights come on as it gets dark. Birds pass,
     a chimney smokes, the washing comes in, and a cat moves about the roof.
@@ -21,15 +21,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - The timer text is in the pixel font that Moon phases uses, in plain white.
   - The day/night badge is hidden in this theme: the sun and the moon show the
     same thing.
-  - In overtime after a break the clock is white instead of red, so it reads
-    against the dawn. After a focus it is still red.
-  - If you use Pixel city, you get the new artwork on update. The other themes
-    look as they did.
-- **Pixel city uses less processor time while the timer runs**: about a fifth
-  less than the old artwork in a 25-minute focus, and a little less in a
-  5-minute break, measured on one Mac.
+  - Choose it under **Theme** in the settings. If you use Pixel city, you stay
+    on Pixel city.
+
+### Changed
+
+- **Pixel city: the sky changes sooner, and no longer turns grey.** It used to
+  stay one flat blue for the first third of a focus and pass through grey on the
+  way to sunset. Now the blue deepens from the start and turns violet, then
+  pink. The city, the cat, the windows, the evening and the night are as they
+  were.
+- **Pixel city: the "Ends 15:30" line is easier to read** over the rooftops and
+  the lit windows.
+- **The timer uses less processor time while it runs.** For Pixel city that is
+  about a fifth to a third less in a 25-minute focus, measured on one Mac.
 - With reduced motion on, Skip and Reset now change the colours at once in every
-  theme. Until now only Pixel city and Moon phases did.
+  theme but Classic. Until now only Moon phases did.
 
 ### Fixed
 

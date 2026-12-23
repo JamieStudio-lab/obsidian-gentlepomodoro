@@ -10,7 +10,7 @@
  * needed for it, so tests/progressPace.test.ts refuses the transition itself.
  *
  * It also cost: for 48 of every 60 frames the browser worked out every rule
- * that reads the value. For Pixel City's 114 pictures that was more than half
+ * that reads the value. For Pixel City 2's 114 pictures that was more than half
  * of the timer's processor use (measured in Obsidian, 0.7.7), to smooth a step
  * of 1/1500 of a session.
  */

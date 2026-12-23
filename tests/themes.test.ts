@@ -9,12 +9,13 @@ describe("theme registry", () => {
 
   // Written out rather than derived: the ids are stored in data.json, so one
   // renamed or dropped sends its users back to the default.
-  it("holds the five themes, in picker order", () => {
+  it("holds the six themes, in picker order", () => {
     expect(THEME_IDS).toEqual([
       "classic",
       "frosted-glass",
       "frosted-glass-2",
       "pixel-city",
+      "pixel-city-2",
       "moon-phases",
     ]);
   });

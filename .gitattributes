@@ -14,11 +14,11 @@ art/fonts/pixelify-sans/OFL.txt -text
 *.ttf binary
 *.woff2 binary
 
-# The approved Pixel City drawing, and what is generated from it.
-art/pixel-city/scene.js -text
-art/pixel-city/journey.js -text
-art/pixel-city/plates/*.json text eol=lf
-art/pixel-city/plates/*.css text eol=lf
-pixelCityArt.ts text eol=lf
-# Compared with plates/rules.css as text (tests/pixelCityArt.test.ts).
+# The approved Pixel City 2 drawing, and what is generated from it.
+art/pixel-city-2/scene.js -text
+art/pixel-city-2/journey.js -text
+art/pixel-city-2/plates/*.json text eol=lf
+art/pixel-city-2/plates/*.css text eol=lf
+pixelCity2Art.ts text eol=lf
+# Compared with plates/rules.css as text (tests/pixelCity2Art.test.ts).
 styles.css text eol=lf

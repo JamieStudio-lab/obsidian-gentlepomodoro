@@ -1516,7 +1516,7 @@ export class GentlePomoSettingTab extends PluginSettingTab {
               },
               {
                 name: "Show day/night indicator",
-                desc: "Show a subtle sun/moon indicator above the timer. Pixel city and Moon phases never show it: their picture tells you.",
+                desc: "Show a subtle sun/moon indicator above the timer. Pixel city 2 and Moon phases never show it: their picture tells you.",
                 control: { type: "toggle", key: "showDayNightIndicator" },
               },
               {

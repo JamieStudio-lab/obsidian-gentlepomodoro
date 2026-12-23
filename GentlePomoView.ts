@@ -4,6 +4,7 @@ import { THEME_IDS, resolveTheme, themeClass } from "./themes";
 import { ProgressEase } from "./progressPace";
 import { MOON_PHASES_LAYERS } from "./moonPhasesArt";
 import { registerMoonFont } from "./moonPhasesFont";
+import { PIXEL_CITY_2_LAYERS } from "./pixelCity2Art";
 import { PIXEL_CITY_LAYERS } from "./pixelCityArt";
 import { activeSegmentIndex, VOLUME_OPTIONS } from "./segmentedChoice";
 import type GentlePomoPlugin from "./main";
@@ -451,13 +452,21 @@ export class GentlePomoView extends ItemView {
     this.timerShape.createDiv("gp-art gp-glass-pane");
     this.timerShape.createDiv("gp-art gp-glass-highlight");
 
-    // Pixel City: 114 bitmap plates (pixelCityArt.ts, generated), bundled as
-    // data URLs. Real <img> elements rather than background-images, so no style is
+    // Pixel City: sixteen bitmap plates (pixelCityArt.ts), bundled as data
+    // URLs. Real <img> elements rather than background-images, so no style is
     // written from TypeScript and styles.css carries no base64. Hidden with
     // the rest of the artwork until the theme block shows them.
     for (const layer of PIXEL_CITY_LAYERS) {
       this.timerShape.createEl("img", {
         cls: `gp-art gp-pixel-city ${layer.cls}`,
+        attr: { src: layer.src, alt: "", "aria-hidden": "true", draggable: "false" },
+      });
+    }
+
+    // Pixel City 2: its 114 pictures (pixelCity2Art.ts, generated), built the same way.
+    for (const layer of PIXEL_CITY_2_LAYERS) {
+      this.timerShape.createEl("img", {
+        cls: `gp-art gp-pixel-city-2 ${layer.cls}`,
         attr: { src: layer.src, alt: "", "aria-hidden": "true", draggable: "false" },
       });
     }

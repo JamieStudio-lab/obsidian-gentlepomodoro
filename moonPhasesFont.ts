@@ -1,5 +1,5 @@
 /**
- * The pixel face of two themes, Moon Phases and (since 0.7.7) Pixel City:
+ * The pixel face of two themes, Moon Phases and (since 0.7.7) Pixel City 2:
  * Pixelify Sans (SIL Open Font License
  * 1.1), cut to Basic Latin by art/fonts/pixelify-sans/subset.sh and inlined
  * into main.js like the plates.
