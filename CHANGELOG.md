@@ -50,6 +50,10 @@ Pixel city stays, with a livelier afternoon sky.**
   stopped, left the picture at the wrong end of the day until you pressed
   Start. Adding five minutes and then pressing Reset could do the same. This
   could happen in every theme.
+- **Turning the plugin off and on, or reloading it, could open one more timer
+  panel each time**, with **Auto-open on startup** on. It did not happen from
+  Obsidian's Settings window, only when something else reloaded the plugin.
+  Extra panels that are already open stay until you close them.
 
 ## [0.7.6] — 2026-12-22
 

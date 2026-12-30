@@ -62,6 +62,7 @@ import {
 } from "./taskLoader";
 import { MusicStationStore, type MusicStationStoreHost } from "./musicStationStore";
 import { SessionEndNotifier, systemNotificationFactory } from "./sessionEndNotice";
+import { showPanel } from "./panelLeaf";
 import { TimerEngine } from "./TimerEngine";
 import {
   DEFAULT_SETTINGS,
@@ -273,6 +274,9 @@ export default class GentlePomoPlugin extends Plugin {
       })
     );
 
+    // Before registerView, which takes an open panel away for a moment: see
+    // showPanel. None at an ordinary start, where the layout comes later.
+    const openPanel = this.app.workspace.getLeavesOfType(VIEW_TYPE_GENTLE_POMO)[0] ?? null;
     this.registerView(VIEW_TYPE_GENTLE_POMO, (leaf) => new GentlePomoView(leaf, this));
 
     this.addRibbonIcon("clock", "Gentle pomodoro", () => {
@@ -517,7 +521,7 @@ export default class GentlePomoPlugin extends Plugin {
 
     // Defer auto-open until Obsidian has finished initial layout setup.
     this.app.workspace.onLayoutReady(() => {
-      this.maybeAutoOpenView();
+      this.maybeAutoOpenView(openPanel);
       // Decode a chosen end-of-session sound file now, so the first cue after
       // startup plays it rather than the built-in. After layout-ready because
       // the vault index is not complete before it. Nothing at all happens on
@@ -889,18 +893,8 @@ export default class GentlePomoPlugin extends Plugin {
     if (this.timer) this.timer.dispose();
   }
 
-  async activateView() {
-    const { workspace } = this.app;
-    let leaf: WorkspaceLeaf | null = null;
-    const leaves = workspace.getLeavesOfType(VIEW_TYPE_GENTLE_POMO);
-
-    if (leaves.length > 0) {
-      leaf = leaves[0];
-    } else {
-      leaf = workspace.getRightLeaf(false);
-      await leaf?.setViewState({ type: VIEW_TYPE_GENTLE_POMO, active: true });
-    }
-    if (leaf) await workspace.revealLeaf(leaf);
+  async activateView(rebuilding: WorkspaceLeaf | null = null) {
+    await showPanel(this.app.workspace, VIEW_TYPE_GENTLE_POMO, rebuilding);
   }
 
   async loadSettings() {
@@ -1066,11 +1060,11 @@ export default class GentlePomoPlugin extends Plugin {
     );
   }
 
-  private maybeAutoOpenView() {
+  private maybeAutoOpenView(openPanel: WorkspaceLeaf | null) {
     if (!this.settings.autoOpenOnStartup) return;
 
     if (!this.isSettingsModalOpen()) {
-      void this.activateView();
+      void this.activateView(openPanel);
       return;
     }
 
