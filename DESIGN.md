@@ -110,11 +110,12 @@ because white over its pinks and lavenders measured about 2.3:1 at worst while t
 and those two lines are the only text on the square. Its dark block restates the shared values.
 `--gp-scrim-alpha` drives `.gp-timer-shape::after`, a veil between artwork and text; it is the only
 lever that makes an arbitrary supplied picture safe for white text, and it is a pseudo-element so
-it needs no DOM node and no place in the artwork switch. Classic and both frosted themes set it to
-0; Pixel City (0.6.2) is its first user, at 0.10 — a bitmap cannot be retuned per Obsidian theme
-the way a gradient can, so the plates keep every pale band out of the clock zone and the veil
-carries the rest. Moon phases (0.7.6) sets every ink to opaque white and both ink shadows to
-`none`, because its text is blended with the art, and sets the scrim to 0.
+it needs no DOM node and no place in the artwork switch. Every shipped theme sets it to 0 but
+Pixel City, at 0.10: a bitmap cannot be retuned per Obsidian theme the way a gradient can. Pixel
+City 2 was drawn so that white text reads at every moment without it (a test measures that). Its
+inks are opaque white, and its overtime ink is white after a break, where overtime stands on a pink dawn and red measured too low. Moon
+phases (0.7.6) sets every ink to opaque white and both ink shadows to `none`, because its text is
+blended with the art.
 
 **The frosted themes are the ones whose legibility is not fully token-driven.** Their
 orb-and-lobe-desaturation rules fix a _text_ problem by mutating _artwork_ — dropping `saturate()` on
@@ -409,10 +410,10 @@ because their values are `.toString()` results. This is also why the iPad SVG fl
 Custom properties are the sanctioned bridge: the rule exempts keys starting with `--`, and a
 non-literal value passes.
 
-### 8. Five values are duplicated across the CSS/TS boundary.
+### 8. Six values are duplicated across the CSS/TS boundary.
 
-Four of the five are test-held (the fade and the leaf selector by `designTokens`, the plate
-selectors by `pixelCityArt`, the status bar by `statusBar`); the mode classes are held by comments
+Five of the six are test-held (the fade and the leaf selector by `designTokens`, the plate
+selectors by `pixelCityArt` and `pixelCity2Art`, the status bar by `statusBar`); the mode classes are held by comments
 only. Change them together:
 
 | CSS                                           | TypeScript                                                                                                                                                   |
@@ -422,6 +423,7 @@ only. Change them together:
 | the status bar block's state and part classes | `statusBarClasses` in statusBar.ts and `buildStatusGlyph` in icons.ts (held by `tests/statusBar.test.ts`: the parts both ways, the state classes CSS → code) |
 | `gp-mode-focus` / `gp-mode-break`             | applied in two unrelated DOM trees — view **and** status bar                                                                                                 |
 | `.gp-pixel-city-*` selectors                  | `PIXEL_CITY_LAYERS` in pixelCityArt.ts (held by `tests/pixelCityArt.test.ts`)                                                                                |
+| `.gp-pixel-city-2-*` selectors                | `PIXEL_CITY_2_LAYERS` in pixelCity2Art.ts (held by `tests/pixelCity2Art.test.ts`)                                                                            |
 
 The status bar is created by `addStatusBarItem()` and can never be reached by a `.gp-root`- or
 `.gp-theme-*`-scoped rule. Its two base accents live on `:root`; the three tokens that read
@@ -450,28 +452,32 @@ break gradient's navy disappeared on a dark status bar.
 ### 10. No test can see any of this render.
 
 Suites such as `designTokens` (tokens, theme independence, focus rings, the CSS/TS pairs),
-`pixelCityArt` and `moonPhasesArt` (the plates, their selectors, the build config) read
+`pixelCityArt`, `pixelCity2Art` and `moonPhasesArt` (the plates, their selectors, the build config) read
 `styles.css` as text, and they can
 tell you a name is wrong, a token is dead, or a rule is missing. None can tell you a colour is
-unreadable or a layout is broken. That verification is a computed-style diff plus a human opening
+unreadable or a layout is broken as painted (`pixelCity2Art` measures white text against the plates it
+puts together itself, which is still not the screen). That verification is a computed-style diff plus a human opening
 Obsidian — and about half the rules here engage on only one platform or in one theme, so a desktop
 check proves very little. `styles.css` is not in `.prettierignore` and CI runs `format:check`, so a
 hand-formatted token block fails the build on whitespace alone.
 
 ### 11. Bitmap plates move on `--gp-progress` alone, and the pulse opt-out excludes overtime.
 
-Pixel City's sixteen plates are `<img>` nodes whose opacity is a `clamp()` of
-`--gp-progress` and **nothing else**: no `transition` on any plate, because the scalar is already
-eased 0.8s on `.gp-timer-visual` and a second ease doubles every skip and reset. A window "switch"
-is a ramp steep enough to be one (`* 100`, i.e. over 1% of the session), since a computed value has
-no step function. The theme replaces the 1.03× size pulse — which resamples a bitmap every frame
+Pixel City's 16 plates and Pixel City 2's 114 are `<img>` nodes whose opacity (and, in the second,
+place) are `clamp()`s of
+`--gp-progress` and **nothing else**: no `transition` on any plate, because the view
+already eases the scalar over 0.8s (entry 27) and a second ease doubles every skip and reset. A "switch" (the
+cat, the washing, the birds, a covered plate going out) is a ramp steep enough to be one
+(`* 10000000`, entry 22), since a computed value has no step function; the windows and the string
+lights fade over about 1% of the session on purpose. Both themes replace the 1.03× size pulse — which resamples a bitmap every frame
 and shimmers on a pixel grid — with the shadow-only breath by `animation-name` alone, scoped
 `.gp-state-running:not(.gp-state-overtime)` inside `prefers-reduced-motion: no-preference`.
 Both guards are for bugs that shipped in-branch: overtime is still "running", and a theme-scoped
 selector out-ranks both the shared overtime glow and the reduced-motion `animation: none`. The
 plates themselves reach users only because they are **inside `main.js`** — Obsidian installs
 three files, and a loose image is missing for everyone but the machine that put it there.
-`tests/designTokens.test.ts` holds the first three; `tests/pixelCityArt.test.ts` the delivery.
+`tests/designTokens.test.ts` holds the first three; `tests/pixelCityArt.test.ts` and
+`tests/pixelCity2Art.test.ts` the delivery.
 
 The overtime exclusion has a second incident, and it is the older one. The frosted themes' mobile
 pulse swap (`body.is-mobile .gp-theme-frosted-glass .gp-state-running .gp-timer-shape`, 0,4,1) had
@@ -800,7 +806,7 @@ inks are opaque white with no shadow: a "softer" alpha or a shadow is blended as
 ### 22. A shadow slice's slope is 10000000, and that is not a typo for 100.
 
 Moon phases' 48 slices are `clamp(0, (k / 48 - var(--gp-progress)) * 10000000, 1)`. Softening it to
-the ×100 every other plate uses (entry 11, and this theme's own stars) makes each slice fade over
+the ×100 this theme's own stars use makes each slice fade over
 1% of a session, about 15 s of every 31 s of a 25-minute focus, so for half the session a mid-tone
 band lies under the text, where `difference` has no contrast to give. The rules are generated
 (`art/moon-phases/plates/rules.css`, pasted whole), and the slope is pinned as a number. Do not
@@ -834,8 +840,37 @@ centres of four screen columns and four rows exactly on the edge between two art
 whole columns of the moon flipped from one repaint to the next (15 frames in 60, none with the
 shift). 1/256 of a DEVICE pixel is off every edge at every whole-pixel size; a "rounder" 0.25px or
 1/64px lands back on edges at other sizes, and so does 1/256 of a CSS pixel at 2x on odd device
-sizes, which is what the two density rules are for: they are not duplicates to merge. Any future pixel-art theme at a non-integer scale needs
-the same. The value and the arithmetic are pinned in `tests/moonPhasesArt.test.ts`.
+sizes, which is what the two density rules are for: they are not duplicates to merge. Any future
+pixel-art theme at a non-integer scale needs the same. The value and the arithmetic are pinned in
+`tests/moonPhasesArt.test.ts`. Pixel City 2 adds the same shift to every plate's move, as
+`--gp-city-nudge` (`tests/pixelCity2Art.test.ts`). Pixel City has none: it measured steady without
+it in the same run that caught Moon phases without its own, and it was left as people chose it.
+
+### 26. Pixel City 2's moves are registered integers on full plates.
+
+Five things in that block read as waste or as slips. **The six `@property --gp-city-*` rules** make each move a
+whole number of art pixels; unregistered, the same `calc()` is a fraction and the sun slides between
+pixels. **A 128×128 plate for a bird of a few pixels**: a small image placed by percentages is
+snapped to whole screen pixels and leaves the grid. **The two clear pixels** before a moving picture
+(`MARGIN` in `render.mjs`): the browser softens the outer row of what it moves by part of a pixel, so
+without them the moon's rim turned grey. **The `, 0` in `var(--gp-city-x, 0)`**: iOS before 16.4 has
+no `@property`, and there a plate that sets only one axis would lose its whole transform. **A series
+rule's second factor** switches a plate off only once the next one is fully opaque: two half-faded
+plates let the background through. (Birds and smoke are hidden on a break because they are what
+reads wrong backwards; see THEMES.md, Moving pictures.) The generated rules (`plates/rules.css`) are pasted whole.
+
+### 27. `--gp-progress` has no transition. The view eases it.
+
+`transition: --gp-progress 0.8s` on `.gp-timer-visual` is one line and does what `ProgressEase`
+(`progressPace.ts`) does in sixty, and it shipped from 0.2.0 to 0.7.6. **Do not bring it back, in any
+theme, for any property registered with `@property`, inherited or not.** On Electron 32, which an old Obsidian
+installer keeps however often the app updates itself, a zoom or a change of the screen's density
+while such a property is in transition crashes the whole window. A tick restarted the ease every
+second, so a running session was nearly always in it. It also made every frame of the ease recompute
+every rule that reads the value, about twice the processor time for Pixel City 2. A tick is written once
+now, and a jump (Skip, Reset, ±5) over 0.8s. `tests/progressPace.test.ts` refuses the transition,
+`transition: all`, and keyframes that set such a property. The Moon phases clock is revealed by a
+stepped `mask-size` for the same reason: its first form stepped a registered number, and crashed too.
 
 ## Build
 
@@ -844,7 +879,7 @@ and `npm run build` does not. Before 0.6.0 both shared one config and the releas
 it: 1,217,205 of 1,938,425 bytes, 63% of every download.
 
 `@rollup/plugin-url` inlines `**/*.mp3`, since 0.6.2 `**/*.png` and since 0.7.6 `**/*.woff2` as
-data URLs with no size limit: the audio cues, both themes' plates and the Moon phases font ship
+data URLs with no size limit: the audio cues, the three pixel themes' plates and their font ship
 inside `main.js` because nothing else does. Keep raster art indexed and at source resolution; the
 plate tests budget it.
 

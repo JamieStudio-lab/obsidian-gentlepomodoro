@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { PIXEL_CITY_LAYERS } from "../pixelCityArt";
+import { namesClass, parseRules, stripComments } from "./cssRules";
+import { decodeIndexed } from "./pngIndexed";
 
 /**
  * The Pixel City plates: the list in pixelCityArt.ts, the files on disk,
@@ -78,11 +81,10 @@ describe("the plate list", () => {
     expect(new Set(imported).size).toBe(imported.length);
   });
 
-  it("resolves every plate to a non-empty source", () => {
-    for (const layer of PIXEL_CITY_LAYERS) {
-      expect(typeof layer.src, layer.cls).toBe("string");
-      expect(layer.src.length, layer.cls).toBeGreaterThan(0);
-    }
+  // The pairing too: two skies swapped would show violet before indigo.
+  it("gives every plate its own picture", () => {
+    for (const { cls, src } of PIXEL_CITY_LAYERS)
+      expect(src.split("/").pop(), cls).toBe(`${cls.slice("gp-pixel-city-".length)}.png`);
   });
 });
 
@@ -124,6 +126,77 @@ describe("the plate files", () => {
       total += bytes.length;
     }
     expect(total).toBeLessThanOrEqual(10 * 1024);
+  });
+});
+
+/**
+ * 0.7.7 put this theme back beside its redrawing (Pixel City 2) because people
+ * chose it, and changed three of its skies. Held here: that it was only those
+ * three, and what they were changed for.
+ */
+describe("the art people chose", () => {
+  // The picture from dusk on, and at the start, is these thirteen files.
+  it("is 0.6.2's but for the three afternoon skies", () => {
+    const kept = EXPECTED_ORDER.filter((n) => !/^sky-[234]$/.test(n)).sort();
+    expect(kept).toHaveLength(13);
+    const hash = createHash("sha256");
+    for (const n of kept) hash.update(readFileSync(resolve(platesDir, `${n}.png`)));
+    expect(hash.digest("hex")).toBe(
+      "ac991343248a803f86d85d40e253bc1f597645cd058ce15f3de7bfeb33b4e738"
+    );
+  });
+
+  const skies = [1, 2, 3, 4, 5, 6, 7, 8].map(
+    (k) => decodeIndexed(readFileSync(resolve(platesDir, `sky-${k}.png`))).rgba
+  );
+  /** The mean colour behind the clock (rows 22 to 70) as OKLab x 100, under the veil. */
+  function sky(p: number): number[] {
+    const at = Math.min(6, Math.floor(p * 7 + 1e-9));
+    const blend = p * 7 - at;
+    const sum = [0, 0, 0];
+    let n = 0;
+    for (let y = 22; y <= 70; y++)
+      for (let x = 36; x <= 92; x++, n++)
+        for (let c = 0; c < 3; c++) {
+          const i = (y * 128 + x) * 4 + c;
+          sum[c] += 0.9 * (skies[at][i] * (1 - blend) + skies[at + 1][i] * blend);
+        }
+    const [r, g, b] = sum.map((v) => {
+      const c = v / n / 255;
+      return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [
+      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ].map((v) => v * 100);
+  }
+
+  // It moved by 1.5 in the first three tenths together, so a session looked
+  // still for its first seven minutes.
+  it("changes the sky in every tenth up to dusk", () => {
+    for (let i = 1; i <= 6; i++) {
+      const [was, is] = [sky((i - 1) / 10), sky(i / 10)];
+      expect(Math.hypot(...is.map((v, c) => v - was[c])), `tenth ${i}`).toBeGreaterThanOrEqual(3.5);
+    }
+  });
+
+  // The blue reached magenta through a grey (chroma 4.9 at 43%).
+  it("never turns grey on the way to dusk", () => {
+    for (let p = 0; p <= 0.571; p += 0.01) {
+      const [, a, b] = sky(p);
+      expect(Math.hypot(a, b), `at ${p}`).toBeGreaterThanOrEqual(9);
+    }
+  });
+
+  it("gives the end time a dark glow over the lit windows, and room for it", () => {
+    const line = /\.gp-theme-pixel-city \.gp-end-time \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(line.replace(/\s+/g, " ").trim()).toBe(
+      "padding-inline: 8px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 0 6px rgba(0, 0, 0, 0.4);"
+    );
   });
 });
 
@@ -175,6 +248,12 @@ describe("agreement with the stylesheet and the build", () => {
     expect(shared).toMatch(/display:\s*block/);
     expect(shared).toMatch(/image-rendering:\s*pixelated/);
     expect(css).toMatch(/\.gp-art\s*\{[^}]*display:\s*none/);
+    // A rule without the theme's class would show them in every theme. What the
+    // theme's own rules say is frozen in fixtures/pixel-city.rules.txt.
+    const strays = parseRules(stripComments(css)).filter(
+      (r) => /gp-pixel-city(?!-2(?!\w))/.test(r.sel) && !namesClass(r.sel, "gp-theme-pixel-city")
+    );
+    expect(strays.map((r) => r.sel)).toEqual([]);
   });
 
   // The view is the third party to the agreement: it must build one <img>
@@ -190,7 +269,9 @@ describe("agreement with the stylesheet and the build", () => {
 
   it("only animates classes the view actually builds", () => {
     const built = new Set(PIXEL_CITY_LAYERS.map((l) => l.cls));
-    const animated = new Set([...css.matchAll(/\.(gp-pixel-city-[a-z0-9-]+)/g)].map((m) => m[1]));
+    const animated = new Set(
+      [...css.matchAll(/\.(gp-pixel-city-(?!2(?![\w]))[a-z0-9-]+)/g)].map((m) => m[1])
+    );
     expect(animated.size, "the Pixel City block animates nothing").toBeGreaterThan(0);
     for (const cls of animated) {
       expect(built.has(cls), `styles.css addresses .${cls}, which the view never builds`).toBe(

@@ -1,7 +1,8 @@
 # Pixel City — the artwork
 
-The plates behind the **Pixel City** timer theme, and the script that
-draws them.
+The plates behind the **Pixel city** timer theme, and the script that
+draws them. (**Pixel city 2** is another theme, with its own artwork in
+[art/pixel-city-2/](../pixel-city-2/).)
 
 | Path         | What it is                                                                                                              |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------- |
@@ -11,11 +12,13 @@ draws them.
 
 Everything is MIT with the rest of the plugin. The palette is
 [Endesga 32](https://lospec.com/palette-list/endesga-32) by Endesga (palettes
-are not copyrightable; the credit is a courtesy).
+are not copyrightable; the credit is a courtesy), plus six colours of our own
+for the afternoon sky, `AFTERNOON` in `pixlib.py`.
 
 ## The plates
 
-In stacking order, bottom first. All 128×128, every pixel an Endesga 32 index.
+In stacking order, bottom first. All 128×128, every pixel an index into
+`pixlib.PALETTE`. Only the plates that use one of our six colours carry them.
 
 | File            | Layer                  | Moves on `--gp-progress` as                                   |
 | --------------- | ---------------------- | ------------------------------------------------------------- |
@@ -68,7 +71,8 @@ entries — that alone was 60% of each plate's bytes in the first cut.
 The PNGs are indexed, so they open in Aseprite with the palette intact. Rules
 that keep an edit shippable:
 
-- Keep the size (128×128) and the palette. Add no colours.
+- Keep the size (128×128) and the palette. A new colour goes in `AFTERNOON`,
+  and only where Endesga has none that fits.
 - Keep `buildings.png` identical across every other layer's intent: the sky
   plates cross-fade and the windows switch on **over** it, so a window pane
   must still sit on a building pixel, and the far (slate) plane must stay
@@ -91,3 +95,9 @@ window grid and sky colours), then asked for the light bands moved below the
 clock, more in-between plates for gentler change, and finally two planes of
 buildings a little shorter — the arrangement chosen from four generated
 layouts. Every step is a number in `skyline.py`.
+
+0.7.7 recoloured sky plates 2, 3 and 4 and nothing else. The first three shared
+one flat blue, so the sky stood still for the first third of a session, and the
+fourth was a grey-blue, so it turned grey before it turned pink. Now the blue
+deepens from the first minute, through violet. `tests/pixelCityArt.test.ts`
+holds the other thirteen plates to what 0.6.2 shipped.

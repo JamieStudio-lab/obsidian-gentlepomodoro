@@ -307,19 +307,16 @@ body {
   min-height: 0;
 }
 
-/* Registers --gp-progress as an animatable <number>: the timer's 0→1 sky
-   phase, published from GentlePomoView and read by every theme.
+/* Registers --gp-progress as a <number>: the timer's 0→1 sky phase,
+   published from GentlePomoView on .gp-timer-visual and read by every theme.
 
-   WITHOUT THIS REGISTRATION a custom property is raw text substitution, so
-   dependent color-mix() values snap on every JS update instead of easing —
-   the "skip" button feels jarring rather than smooth.
+   NEVER PUT A TRANSITION ON IT. The view eases a Skip or a Reset itself
+   (progressPace.ts). The browser did until 0.7.7, and on the engine older
+   Obsidian installers carry, zooming the app while that ran crashed the whole
+   window. tests/progressPace.test.ts.
 
-   IT LIVES HERE, NOT IN A THEME BLOCK. Until 0.6.0 it sat inside the
-   frosted-glass section while its consumer — the transition on
-   .gp-timer-visual below — is shared by every theme. Registration is
-   document-global, so that placement rendered identically and was purely a
-   trap: deleting or relocating the frosted-glass block would have silently
-   un-smoothed the classic theme and every future one. */
+   IT LIVES HERE, NOT IN A THEME BLOCK: registration is document-global, and
+   every theme reads the value. */
 @property --gp-progress {
   syntax: "<number>";
   inherits: true;
@@ -362,12 +359,6 @@ body {
 
   /* Enables responsive scaling based on the actual sidebar width */
   container-type: inline-size;
-
-  /* Smooth interpolation of --gp-progress (registered via @property just
-     above) so a theme eases through its colour phases when the user clicks
-     skip/reset. Matches the var(--gp-dur-ambient) opacity ease-out used by the classic
-     theme's dusk/night layers. */
-  transition: --gp-progress var(--gp-dur-ambient) ease-out;
 }
 
 /* The Shape Wrapper */
@@ -497,8 +488,8 @@ body {
 /* --- Classic theme ---
    Three stacked gradient sheets, cross-faded by the two opacity variables
    GentlePomoView publishes. It reads those rather than deriving them from
-   --gp-progress on purpose: the scalar is already eased 0.8s on
-   .gp-timer-visual, and these layers ease again, so a derived value would
+   --gp-progress on purpose: the view already eases the scalar,
+   and these layers ease again, so a derived value would
    double the fade to ~1.6s on every skip and reset. */
 .gp-theme-classic {
   --gp-font-display: var(--gp-font-rounded);
@@ -2087,7 +2078,7 @@ body {
 
   /* A dark veil between the artwork and the text, 0 to 1. Zero here, as
      on the other two gradient/glass themes — their artwork is controlled,
-     so they need none; only the raster theme spends any. It is the only
+     so they need none; of the shipped themes only Pixel City spends any. It is the only
      lever that makes an ARBITRARY supplied picture safe for white text,
      which is why it exists before the theme that needs it. */
   --gp-scrim-alpha: 0;
@@ -3793,7 +3784,7 @@ body {
 /* =========================================================================
    Theme 3: Pixel City (pixel art)
    -------------------------------------------------------------------------
-   The first raster theme. Sixteen 128x128 plates from art/pixel-city/plates, bundled
+   The first raster theme (0.6.2). Sixteen 128x128 plates from art/pixel-city/plates, bundled
    into main.js as data URLs (Obsidian installs three files, so a loose image
    is missing for every user — pixelCityArt.ts), built as
    <img class="gp-art gp-pixel-city …"> in GentlePomoView.onOpen and shown only
@@ -3807,10 +3798,12 @@ body {
    so a break plays the same plates in reverse and the windows go out one
    wave at a time. These thresholds are the ones art/pixel-city/pixlib.py
    previews with; change them together.
+   0.7.7 recoloured the three afternoon skies and changed nothing else in the
+   art. Pixel City 2 below is another theme, with nodes of its own.
    ========================================================================= */
 .gp-theme-pixel-city {
   --gp-font-display: var(--gp-font-rounded);
-  /* Ink: the same values the other themes declare, declared again. */
+  /* Ink: the same values Classic and Frosted Glass declare, declared again. */
   --gp-ink: #ffffff;
   --gp-ink-dim: rgba(255, 255, 255, 0.9);
   --gp-ink-soft: rgba(255, 255, 255, 0.82);
@@ -3940,7 +3933,1024 @@ body {
   }
 }
 
+/* The end time crosses the rooftops, and late in a focus the lit windows
+   behind it are paler than the sky, so it carries its own soft dark ground
+   (0.7.7). The padding is room for that glow: the shared rule hides what
+   leaves the box. */
+.gp-theme-pixel-city .gp-end-time {
+  padding-inline: 8px;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 0 6px rgba(0, 0, 0, 0.4);
+}
+
 /* ===== end of Theme 3: Pixel City. The rules below are not this theme's;
+   tests/designTokens.test.ts polices the theme up to here. ===== */
+
+/* =========================================================================
+   Theme 6: Pixel City 2 (pixel art)
+   -------------------------------------------------------------------------
+   The Pixel City idea drawn again (0.7.7): rooftops from dawn to midnight.
+   114 layers (112 plates, 128x128) from art/pixel-city-2, bundled into main.js
+   as data URLs (Obsidian installs three files, so a loose image is missing
+   for every user, see pixelCity2Art.ts), built as
+   <img class="gp-art gp-pixel-city-2 …"> in GentlePomoView.onOpen and shown
+   only here.
+
+   Everything, fades and movement both, is worked out from --gp-progress,
+   which the view already eases: no second transition on any plate
+   (THEMES.md: "pick exactly one smoothing route"). skyPhase() runs the arc
+   backwards on a break, so a break plays the day in reverse, less the few
+   things that would look wrong backwards (the last generated rule).
+   ========================================================================= */
+.gp-theme-pixel-city-2 {
+  --gp-font-display: "GP Pixelify Sans", var(--gp-font-rounded);
+  /* Ink: opaque white, all four. The sky behind the text runs from rose to
+     gold to navy at its full strength, and alpha here would cost contrast at
+     every one of them; size and weight carry the hierarchy. */
+  --gp-ink: #ffffff;
+  --gp-ink-dim: #ffffff;
+  --gp-ink-soft: #ffffff;
+  --gp-ink-faint: #ffffff;
+  --gp-ink-badge: #ffffff;
+  --gp-ink-shadow-lg: 0 2px 10px rgba(0, 0, 0, 0.2);
+  --gp-ink-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+  --gp-ink-overtime: #ff6b6b;
+  --gp-ink-overtime-glow: 0 0 15px rgba(255, 107, 107, 0.5);
+
+  /* No veil: the art itself is keyed dark enough behind the text
+     (art/pixel-city-2/journey.js), and a veil would grey the colours. */
+  --gp-scrim-alpha: 0;
+  /* The midnight city's commonest tone, so a sliver at the clipped edge
+     matches the buildings. */
+  --gp-shape-base: #070a21;
+  --gp-shape-radius: var(--gp-radius-shape);
+  --gp-shadow-rgb: 0, 0, 0;
+}
+
+/* How far a plate is moved, in whole ART pixels. Registered as integers, so
+   the browser rounds the sums below to a whole pixel and nothing ever sits
+   between two. The first four are worked out once, on the shape, and shared by
+   the pictures that move together. */
+@property --gp-city-sun-x {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --gp-city-sun-y {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --gp-city-cloud-a-x {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --gp-city-cloud-b-x {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --gp-city-x {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --gp-city-y {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2 {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated; /* 128px art on a larger square: hard pixels, no blur */
+  /* Two moves in one. A plate is 128 art pixels wide, so n of them are
+     n * 100% / 128 of it, on the art's grid at any size. The nudge is the
+     Moon Phases one (DESIGN.md entry 25): 1/256 of a DEVICE pixel, so that no
+     screen pixel's centre lies exactly on the edge between two art pixels,
+     where it would flip from one repaint to the next. Do not round it to 0. */
+  --gp-city-nudge: calc(1px / 256);
+  transform: translate(
+    calc(var(--gp-city-x, 0) * 100% / 128 + var(--gp-city-nudge)),
+    calc(var(--gp-city-y, 0) * 100% / 128 + var(--gp-city-nudge))
+  );
+  z-index: 1; /* above the shape's base colour, below the scrim (4) */
+  pointer-events: none;
+  user-select: none;
+}
+
+@media (min-resolution: 1.5dppx) {
+  .gp-theme-pixel-city-2 .gp-pixel-city-2 {
+    --gp-city-nudge: calc(1px / 512);
+  }
+}
+
+@media (min-resolution: 2.5dppx) {
+  .gp-theme-pixel-city-2 .gp-pixel-city-2 {
+    --gp-city-nudge: calc(1px / 768);
+  }
+}
+
+/* The sun and the moon cross the sky themselves; the badge would only repeat
+   them, and sit on the city. */
+.gp-theme-pixel-city-2 .gp-daynight-indicator {
+  display: none;
+}
+
+/* The running-state size pulse resamples a bitmap at 1.03x every frame,
+   which shimmers on a pixel grid. The shadow-only breath (declared in the
+   Mobile & touch section for the frosted iOS case) moves nothing inside the
+   clip, so this theme takes it on every platform. Only the name changes; the
+   8s tempo and easing come from the shared rule.
+
+   Two guards, each for a bug that shipped or nearly did:
+   - :not(.gp-state-overtime). Overtime is still "running", and this rule
+     out-specifies the shared `.gp-state-overtime .gp-timer-shape` (0,2,0)
+     that swaps the breath for the blue / orange breathing glow — without
+     the exclusion the glow vanishes on this theme alone, as it once did on
+     Pixel City.
+   - The no-preference gate. This selector also out-specifies the
+     reduced-motion `animation: none`, and ungated it would re-enable motion
+     for exactly the people who turned it off — THEMES.md, "two rules that
+     are easy to get wrong". */
+@media (prefers-reduced-motion: no-preference) {
+  .gp-theme-pixel-city-2 .gp-state-running:not(.gp-state-overtime) .gp-timer-shape {
+    animation-name: gp-gentle-pulse-glow;
+  }
+}
+
+/* Overtime after a break sits at dawn, where the usual red is lost in the
+   rose sky (1.3:1). White there; after a focus it is midnight, and the red
+   stands. */
+.gp-theme-pixel-city-2 .gp-state-overtime.gp-mode-break {
+  --gp-ink-overtime: #ffffff;
+  --gp-ink-overtime-glow: var(--gp-ink-shadow-lg);
+}
+
+/* "+99:59" is six characters of a wide pixel face. */
+.gp-theme-pixel-city-2 .gp-timer-time.gp-overtime {
+  font-size: clamp(1.6rem, 21cqi, 2.8rem);
+}
+
+/* The two small lines, a step larger than the shared sizes: at 12px a pixel
+   face's digits are three or four pixels wide. The end time crosses the
+   rooftops, and a long one ("Ends 11:30 PM") reaches the pale tower, so it
+   carries its own soft dark ground. The padding is room for that glow: the
+   shared rule hides what leaves the box, and cut it off beside the last
+   letter. */
+.gp-theme-pixel-city-2 .gp-end-time {
+  padding-inline: 8px;
+  font-size: clamp(0.8rem, 8cqi, 1rem);
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 0 6px rgba(0, 0, 0, 0.4);
+}
+
+.gp-theme-pixel-city-2 .gp-total-time {
+  font-size: clamp(0.75rem, 10cqi, 1.1rem);
+}
+
+/* The shared reveals stop at 0.8, which is alpha in the ink again. Same gates
+   as theirs, one class more specific: the touch one comes later in the file. */
+@media (hover: hover) {
+  .gp-theme-pixel-city-2 .gp-timer-visual:hover .gp-total-time {
+    opacity: 1;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .gp-theme-pixel-city-2 .gp-timer-visual.gp-peek .gp-total-time {
+    opacity: 1;
+  }
+}
+
+/* Generated: art/pixel-city-2/plates/rules.css, pasted whole. Change
+   art/pixel-city-2/render.mjs and paste again; a test compares the two.
+
+   Three kinds of rule. A slow blend: the sky, the city, the clouds and the sun
+   fade in over the picture before, and that one is switched off once it is
+   covered, so few are painted at a time; the windows and the string lights
+   fade in over about 1% of the session. A hard switch (* 10000000): the cat's
+   poses, the washing, the birds; progress moves once a second and then
+   rests, and a gentler slope would leave a picture half there for that
+   second. A path: straight pieces added up, rounded to whole art pixels by
+   the registered integers above. */
+.gp-theme-pixel-city-2 .gp-timer-shape {
+  --gp-city-sun-x: calc(
+    0 + clamp(0, var(--gp-progress) / 0.09, 1) + clamp(0, (var(--gp-progress) - 0.09) / 0.11, 1) *
+      21 + clamp(0, (var(--gp-progress) - 0.2) / 0.12, 1) * 36 +
+      clamp(0, (var(--gp-progress) - 0.32) / 0.06, 1) * 18 +
+      clamp(0, (var(--gp-progress) - 0.38) / 0.06, 1) * 18 +
+      clamp(0, (var(--gp-progress) - 0.44) / 0.06, 1) * 11 +
+      clamp(0, (var(--gp-progress) - 0.5) / 0.08, 1) * 2 -
+      clamp(0, (var(--gp-progress) - 0.58) / 0.09, 1) * 2 -
+      clamp(0, (var(--gp-progress) - 0.67) / 0.08, 1)
+  );
+  --gp-city-sun-y: calc(
+    34 - clamp(0, var(--gp-progress) / 0.09, 1) * 19 -
+      clamp(0, (var(--gp-progress) - 0.09) / 0.11, 1) * 14 -
+      clamp(0, (var(--gp-progress) - 0.2) / 0.12, 1) * 3 +
+      clamp(0, (var(--gp-progress) - 0.38) / 0.06, 1) * 6 +
+      clamp(0, (var(--gp-progress) - 0.44) / 0.06, 1) * 10 +
+      clamp(0, (var(--gp-progress) - 0.5) / 0.08, 1) * 20 +
+      clamp(0, (var(--gp-progress) - 0.58) / 0.09, 1) * 28 +
+      clamp(0, (var(--gp-progress) - 0.67) / 0.08, 1) * 31
+  );
+  --gp-city-cloud-a-x: calc(11 + clamp(0, var(--gp-progress), 1) * 24);
+  --gp-city-cloud-b-x: calc(59 + clamp(0, var(--gp-progress), 1) * 16);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-0 {
+  opacity: clamp(0, (0.1 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-1 {
+  opacity: calc(
+    clamp(0, var(--gp-progress) / 0.1, 1) * clamp(0, (0.2 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-2 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.1) / 0.1, 1) *
+      clamp(0, (0.3 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-3 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.2) / 0.1, 1) *
+      clamp(0, (0.345 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-4 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.3) / 0.045, 1) *
+      clamp(0, (0.38 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-5 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.345) / 0.035, 1) *
+      clamp(0, (0.41 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-6 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.38) / 0.03, 1) *
+      clamp(0, (0.44 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-7 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.41) / 0.03, 1) *
+      clamp(0, (0.47 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-8 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.44) / 0.03, 1) *
+      clamp(0, (0.505 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-9 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.47) / 0.035, 1) *
+      clamp(0, (0.6 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-10 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.505) / 0.095, 1) *
+      clamp(0, (0.665 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-11 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.6) / 0.065, 1) *
+      clamp(0, (0.725 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-12 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.665) / 0.06, 1) *
+      clamp(0, (0.815 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-13 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.725) / 0.09, 1) *
+      clamp(0, (0.9 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-14 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.815) / 0.085, 1) *
+      clamp(0, (1 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sky-15 {
+  opacity: clamp(0, (var(--gp-progress) - 0.9) / 0.1, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-stars-0 {
+  opacity: clamp(0, (var(--gp-progress) - 0.78) / 0.08, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-stars-1 {
+  opacity: clamp(0, (var(--gp-progress) - 0.8125) / 0.08, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-stars-2 {
+  opacity: clamp(0, (var(--gp-progress) - 0.845) / 0.08, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-stars-3 {
+  opacity: clamp(0, (var(--gp-progress) - 0.8775) / 0.08, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-stars-4 {
+  opacity: clamp(0, (var(--gp-progress) - 0.91) / 0.08, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sun-0 {
+  opacity: clamp(0, (0.16 - var(--gp-progress)) * 10000000, 1);
+  --gp-city-x: var(--gp-city-sun-x);
+  --gp-city-y: var(--gp-city-sun-y);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sun-1 {
+  opacity: calc(
+    clamp(0, var(--gp-progress) / 0.16, 1) * clamp(0, (0.32 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-sun-x);
+  --gp-city-y: var(--gp-city-sun-y);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sun-2 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.16) / 0.16, 1) *
+      clamp(0, (0.47 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-sun-x);
+  --gp-city-y: var(--gp-city-sun-y);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sun-3 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.32) / 0.15, 1) *
+      clamp(0, (0.6 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-sun-x);
+  --gp-city-y: var(--gp-city-sun-y);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sun-4 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.47) / 0.13, 1) *
+      clamp(0, (0.7 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-sun-x);
+  --gp-city-y: var(--gp-city-sun-y);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-sun-5 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.6) / 0.1, 1) *
+      clamp(0, (0.75 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-sun-x);
+  --gp-city-y: var(--gp-city-sun-y);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-moon {
+  opacity: clamp(0, (var(--gp-progress) - 0.76) / 0.05, 1);
+  --gp-city-x: calc(
+    0 + clamp(0, (var(--gp-progress) - 0.76) / 0.1, 1) +
+      clamp(0, (var(--gp-progress) - 0.92) / 0.08, 1) * 14
+  );
+  --gp-city-y: calc(
+    62 - clamp(0, (var(--gp-progress) - 0.76) / 0.1, 1) * 32 -
+      clamp(0, (var(--gp-progress) - 0.86) / 0.06, 1) * 14 -
+      clamp(0, (var(--gp-progress) - 0.92) / 0.08, 1) * 8
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-birds-0 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.05) * 10000000 + 1, 1) *
+      clamp(0, (0.25 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: calc(-26 + clamp(0, (var(--gp-progress) - 0.05) / 0.2, 1) * 154);
+  --gp-city-y: calc(
+    24 - clamp(0, (var(--gp-progress) - 0.05) / 0.014917, 1) * 1.346228 -
+      clamp(0, (var(--gp-progress) - 0.064917) / 0.023, 1) * 1.918486 -
+      clamp(0, (var(--gp-progress) - 0.087917) / 0.033333, 1) * 2.22556 -
+      clamp(0, (var(--gp-progress) - 0.12125) / 0.059167, 1) * 0.094919 +
+      clamp(0, (var(--gp-progress) - 0.180417) / 0.029, 1) * 1.401368 +
+      clamp(0, (var(--gp-progress) - 0.209417) / 0.032333, 1) * 2.55157 +
+      clamp(0, (var(--gp-progress) - 0.24175) / 0.00825, 1) * 1.09194
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-birds-1 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.54) * 10000000 + 1, 1) *
+      clamp(0, (0.7 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: calc(128 - clamp(0, (var(--gp-progress) - 0.54) / 0.16, 1) * 154);
+  --gp-city-y: calc(
+    28 - clamp(0, (var(--gp-progress) - 0.54) / 0.011933, 1) * 1.346228 -
+      clamp(0, (var(--gp-progress) - 0.551933) / 0.0184, 1) * 1.918486 -
+      clamp(0, (var(--gp-progress) - 0.570333) / 0.026667, 1) * 2.22556 -
+      clamp(0, (var(--gp-progress) - 0.597) / 0.047333, 1) * 0.094919 +
+      clamp(0, (var(--gp-progress) - 0.644333) / 0.0232, 1) * 1.401368 +
+      clamp(0, (var(--gp-progress) - 0.667533) / 0.025867, 1) * 2.55157 +
+      clamp(0, (var(--gp-progress) - 0.6934) / 0.0066, 1) * 1.09194
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-a-0 {
+  opacity: clamp(0, (0.2 - var(--gp-progress)) * 10000000, 1);
+  --gp-city-x: var(--gp-city-cloud-a-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-a-1 {
+  opacity: calc(
+    clamp(0, var(--gp-progress) / 0.2, 1) * clamp(0, (0.3 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-a-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-a-2 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.2) / 0.1, 1) *
+      clamp(0, (0.38 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-a-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-a-3 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.3) / 0.08, 1) *
+      clamp(0, (0.44 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-a-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-a-4 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.38) / 0.06, 1) *
+      clamp(0, (0.505 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-a-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-a-5 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.44) / 0.065, 1) *
+      clamp(0, (0.6 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-a-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-a-6 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.505) / 0.095, 1) *
+      clamp(0, (0.665 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-a-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-a-7 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.6) / 0.065, 1) *
+      clamp(0, (0.725 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-a-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-a-8 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.665) / 0.06, 1) *
+      clamp(0, (0.815 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-a-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-a-9 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.725) / 0.09, 1) *
+      clamp(0, (0.9 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-a-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-a-10 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.815) / 0.085, 1) *
+      clamp(0, (1 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-a-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-a-11 {
+  opacity: clamp(0, (var(--gp-progress) - 0.9) / 0.1, 1);
+  --gp-city-x: var(--gp-city-cloud-a-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-b-0 {
+  opacity: clamp(0, (0.2 - var(--gp-progress)) * 10000000, 1);
+  --gp-city-x: var(--gp-city-cloud-b-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-b-1 {
+  opacity: calc(
+    clamp(0, var(--gp-progress) / 0.2, 1) * clamp(0, (0.38 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-b-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-b-2 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.2) / 0.18, 1) *
+      clamp(0, (0.44 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-b-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-b-3 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.38) / 0.06, 1) *
+      clamp(0, (0.505 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-b-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-b-4 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.44) / 0.065, 1) *
+      clamp(0, (0.6 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-b-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-b-5 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.505) / 0.095, 1) *
+      clamp(0, (0.665 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-b-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-b-6 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.6) / 0.065, 1) *
+      clamp(0, (0.725 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-b-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-b-7 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.665) / 0.06, 1) *
+      clamp(0, (0.815 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-b-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-b-8 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.725) / 0.09, 1) *
+      clamp(0, (0.9 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-b-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-b-9 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.815) / 0.085, 1) *
+      clamp(0, (1 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: var(--gp-city-cloud-b-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cloud-b-10 {
+  opacity: clamp(0, (var(--gp-progress) - 0.9) / 0.1, 1);
+  --gp-city-x: var(--gp-city-cloud-b-x);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-city-0 {
+  opacity: clamp(0, (0.1 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-city-1 {
+  opacity: calc(
+    clamp(0, var(--gp-progress) / 0.1, 1) * clamp(0, (0.2 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-city-2 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.1) / 0.1, 1) *
+      clamp(0, (0.3 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-city-3 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.2) / 0.1, 1) *
+      clamp(0, (0.38 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-city-4 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.3) / 0.08, 1) *
+      clamp(0, (0.44 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-city-5 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.38) / 0.06, 1) *
+      clamp(0, (0.505 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-city-6 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.44) / 0.065, 1) *
+      clamp(0, (0.6 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-city-7 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.505) / 0.095, 1) *
+      clamp(0, (0.665 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-city-8 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.6) / 0.065, 1) *
+      clamp(0, (0.725 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-city-9 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.665) / 0.06, 1) *
+      clamp(0, (0.815 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-city-10 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.725) / 0.09, 1) *
+      clamp(0, (0.9 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-city-11 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.815) / 0.085, 1) *
+      clamp(0, (1 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-city-12 {
+  opacity: clamp(0, (var(--gp-progress) - 0.9) / 0.1, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-glint-0 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.05) / 0.02, 1) *
+      clamp(0, (0.13 - var(--gp-progress)) / 0.03, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-glint-1 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.21) / 0.02, 1) *
+      clamp(0, (0.29 - var(--gp-progress)) / 0.03, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-glint-2 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.36) / 0.02, 1) *
+      clamp(0, (0.44 - var(--gp-progress)) / 0.03, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-glint-3 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.48) / 0.02, 1) *
+      clamp(0, (0.56 - var(--gp-progress)) / 0.03, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-win-dawn {
+  opacity: clamp(0, (0.09 - var(--gp-progress)) / 0.04, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-win-0 {
+  opacity: clamp(0, (var(--gp-progress) - 0.6) / 0.012, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-win-1 {
+  opacity: clamp(0, (var(--gp-progress) - 0.647143) / 0.012, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-win-2 {
+  opacity: clamp(0, (var(--gp-progress) - 0.694286) / 0.012, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-win-3 {
+  opacity: clamp(0, (var(--gp-progress) - 0.741429) / 0.012, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-win-3s {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.741429) / 0.012, 1) *
+      clamp(0, (0.962 - var(--gp-progress)) / 0.012, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-win-4 {
+  opacity: clamp(0, (var(--gp-progress) - 0.788571) / 0.012, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-win-5 {
+  opacity: clamp(0, (var(--gp-progress) - 0.835714) / 0.012, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-win-5s {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.835714) / 0.012, 1) *
+      clamp(0, (0.962 - var(--gp-progress)) / 0.012, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-win-6 {
+  opacity: clamp(0, (var(--gp-progress) - 0.882857) / 0.012, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-win-6s {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.882857) / 0.012, 1) *
+      clamp(0, (0.962 - var(--gp-progress)) / 0.012, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-smoke-0-0a {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.74) / 0.015, 1) *
+      clamp(0, (0.8 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: calc(111.3 + clamp(0, (var(--gp-progress) - 0.74) / 0.06, 1) * 1.114246);
+  --gp-city-y: calc(86 - clamp(0, (var(--gp-progress) - 0.74) / 0.06, 1) * 8.501232);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-smoke-0-0b {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.8) * 10000000 + 1, 1) *
+      clamp(0, (0.86 - var(--gp-progress)) / 0.03, 1)
+  );
+  --gp-city-x: calc(
+    110.9 - clamp(0, (var(--gp-progress) - 0.8) / 0.027075, 1) * 1.384372 -
+      clamp(0, (var(--gp-progress) - 0.827075) / 0.032925, 1) * 0.232397
+  );
+  --gp-city-y: calc(77.4999 - clamp(0, (var(--gp-progress) - 0.8) / 0.06, 1) * 8.500024);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-smoke-0-1a {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.79) / 0.015, 1) *
+      clamp(0, (0.85 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: calc(114.7 - clamp(0, (var(--gp-progress) - 0.79) / 0.06, 1) * 0.280397);
+  --gp-city-y: calc(86 - clamp(0, (var(--gp-progress) - 0.79) / 0.06, 1) * 8.501232);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-smoke-0-1b {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.85) * 10000000 + 1, 1) *
+      clamp(0, (0.91 - var(--gp-progress)) / 0.03, 1)
+  );
+  --gp-city-x: calc(112.6 - clamp(0, (var(--gp-progress) - 0.85) / 0.047475, 1) * 1.0999);
+  --gp-city-y: calc(77.4999 - clamp(0, (var(--gp-progress) - 0.85) / 0.06, 1) * 8.500024);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-wash-sock-0 {
+  opacity: clamp(0, (0.18 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-wash-sock-1 {
+  opacity: calc(
+    clamp(0, var(--gp-progress) / 0.2, 1) * clamp(0, (0.18 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-wash-sheet-0 {
+  opacity: clamp(0, (0.3 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-wash-sheet-1 {
+  opacity: calc(
+    clamp(0, var(--gp-progress) / 0.3, 1) * clamp(0, (0.3 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-wash-towel-0 {
+  opacity: clamp(0, (0.4 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-wash-towel-1 {
+  opacity: calc(
+    clamp(0, var(--gp-progress) / 0.3, 1) * clamp(0, (0.4 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-wash-towel-2 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.3) / 0.14, 1) *
+      clamp(0, (0.4 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-wash-shirt-0 {
+  opacity: clamp(0, (0.5 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-wash-shirt-1 {
+  opacity: calc(
+    clamp(0, var(--gp-progress) / 0.2, 1) * clamp(0, (0.5 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-wash-shirt-2 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.2) / 0.1, 1) *
+      clamp(0, (0.5 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-wash-shirt-3 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.3) / 0.205, 1) *
+      clamp(0, (0.5 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-bulbs-0 {
+  opacity: clamp(0, (var(--gp-progress) - 0.72) / 0.01, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-bulbs-1 {
+  opacity: clamp(0, (var(--gp-progress) - 0.75) / 0.01, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-pigeon-0 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.12) * 10000000 + 1, 1) *
+      clamp(0, (0.36 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-pigeon-1 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.15) * 10000000 + 1, 1) *
+      clamp(0, (0.31 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-pigeon-2 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.2) * 10000000 + 1, 1) *
+      clamp(0, (0.42 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-pigeon-3 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.23) * 10000000 + 1, 1) *
+      clamp(0, (0.46 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cat-0-0 {
+  opacity: clamp(0, (0.13 - var(--gp-progress)) * 10000000, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cat-0-1 {
+  opacity: calc(
+    clamp(0, var(--gp-progress) / 0.2, 1) * clamp(0, (0.13 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cat-1-0 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.13) * 10000000 + 1, 1) *
+      clamp(0, (0.6 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cat-1-1 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.13) / 0.47, 1) *
+      clamp(0, (0.6 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cat-2-0 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.6) * 10000000 + 1, 1) *
+      clamp(0, (0.66 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: calc(75 - clamp(0, (var(--gp-progress) - 0.6) / 0.06, 1) * 2);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cat-2-1 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.6) / 0.065, 1) *
+      clamp(0, (0.66 - var(--gp-progress)) * 10000000, 1)
+  );
+  --gp-city-x: calc(75 - clamp(0, (var(--gp-progress) - 0.6) / 0.06, 1) * 2);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cat-3-0 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.66) * 10000000 + 1, 1) *
+      clamp(0, (0.87 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cat-3-1 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.66) / 0.24, 1) *
+      clamp(0, (0.87 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cat-4-0 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.87) * 10000000 + 1, 1) *
+      clamp(0, (0.95 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cat-4-1 {
+  opacity: calc(
+    clamp(0, (var(--gp-progress) - 0.87) / 0.13, 1) *
+      clamp(0, (0.95 - var(--gp-progress)) * 10000000, 1)
+  );
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cat-5-0 {
+  opacity: clamp(0, (var(--gp-progress) - 0.95) * 10000000 + 1, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-pixel-city-2-cat-5-1 {
+  opacity: clamp(0, (var(--gp-progress) - 0.95) / 0.05, 1);
+}
+
+.gp-theme-pixel-city-2 .gp-mode-break .gp-pixel-city-2-birds-0,
+.gp-theme-pixel-city-2 .gp-mode-break .gp-pixel-city-2-birds-1,
+.gp-theme-pixel-city-2 .gp-mode-break .gp-pixel-city-2-smoke-0-0a,
+.gp-theme-pixel-city-2 .gp-mode-break .gp-pixel-city-2-smoke-0-0b,
+.gp-theme-pixel-city-2 .gp-mode-break .gp-pixel-city-2-smoke-0-1a,
+.gp-theme-pixel-city-2 .gp-mode-break .gp-pixel-city-2-smoke-0-1b {
+  opacity: 0;
+}
+
+/* ===== end of Theme 6: Pixel City 2. The rules below are not this theme's;
    tests/designTokens.test.ts polices the theme up to here. ===== */
 
 /* =========================================================================
@@ -4070,19 +5080,18 @@ body {
 }
 
 /* The running clock arrives as scan lines: eight rows from the top, and back
-   up when the pointer leaves. The rows are the clock's own box growing, with
-   its bottom margin giving back what the box takes, so nothing around it
-   moves. Not `clip-path`: Obsidian's review flags it (DESIGN.md entry 6,
-   item 4).
+   up when the pointer leaves. A mask over the clock is stepped, so nothing
+   around it moves. Not `clip-path`: Obsidian's review flags it (DESIGN.md
+   entry 6, item 4).
 
-   ONE number is stepped, --gp-moon-rows from 0 to 1, and the height and the
-   margin are both worked out from it. Stepping the two lengths themselves
-   looked the same and was wrong twice: coming from another theme the height
-   had no start value (`none`) and went at once while the margin stepped, so
-   the lines under the clock jumped; and `1em` is a new length whenever the
-   font size changes (overtime, a rotated phone), so a clock in plain view
-   was cut while its box caught up. Registered, or it could not be stepped;
-   its initial value 1 is what every other theme's clock has.
+   The mask's size is in percent of the clock, on purpose. It was built twice
+   on the clock's own box, and both were wrong: a height in `em` is a new
+   length whenever the font size changes (overtime, a rotated phone), so a
+   clock in plain view was cut while its box caught up; and one registered
+   number behind the height was a registered property in transition, which
+   crashes older Obsidian installs when the app is zoomed (DESIGN.md
+   entry 27). The mask shorthand resets the size, so it stands in the first
+   rule only.
 
    Alpha is never part-way, because a half-faded glyph is a mid-tone and
    `difference` has nothing to give it: opacity only switches, at once when the
@@ -4090,38 +5099,36 @@ body {
    that a change of theme mid-session finds the clock already hidden.
    Transitions, not an animation, so nothing plays when the panel opens.
    Under reduced motion none of this applies and the shared reveal stands. */
-@property --gp-moon-rows {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 1;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .gp-theme-moon-phases .gp-timer-time {
-    overflow: hidden;
-    max-height: calc(var(--gp-moon-rows) * 1em); /* one line: line-height is 1 */
-    margin-bottom: calc(0.65rem + (1 - var(--gp-moon-rows)) * 1em);
+    -webkit-mask: linear-gradient(#000, #000) top / 100% 100% no-repeat;
+    mask: linear-gradient(#000, #000) top / 100% 100% no-repeat;
     transition:
-      --gp-moon-rows 0.4s steps(8, end),
+      -webkit-mask-size 0.4s steps(8, end),
+      mask-size 0.4s steps(8, end),
       opacity 0s,
       color 0.25s ease;
   }
 
   .gp-theme-moon-phases .gp-state-running .gp-timer-time {
-    --gp-moon-rows: 0;
+    -webkit-mask-size: 100% 0%;
+    mask-size: 100% 0%;
     opacity: 0;
     transition:
-      --gp-moon-rows 0.4s steps(8, end),
+      -webkit-mask-size 0.4s steps(8, end),
+      mask-size 0.4s steps(8, end),
       opacity 0s linear 0.4s,
       color 0.25s ease;
   }
 
   @media (hover: hover) {
     .gp-theme-moon-phases .gp-timer-visual:hover .gp-timer-time {
-      --gp-moon-rows: 1;
+      -webkit-mask-size: 100% 100%;
+      mask-size: 100% 100%;
       opacity: 1;
       transition:
-        --gp-moon-rows 0.4s steps(8, end),
+        -webkit-mask-size 0.4s steps(8, end),
+        mask-size 0.4s steps(8, end),
         opacity 0s,
         color 0.25s ease;
     }
@@ -4129,10 +5136,12 @@ body {
 
   @media (hover: none) and (pointer: coarse) {
     .gp-theme-moon-phases .gp-timer-visual.gp-peek .gp-timer-time {
-      --gp-moon-rows: 1;
+      -webkit-mask-size: 100% 100%;
+      mask-size: 100% 100%;
       opacity: 1;
       transition:
-        --gp-moon-rows 0.4s steps(8, end),
+        -webkit-mask-size 0.4s steps(8, end),
+        mask-size 0.4s steps(8, end),
         opacity 0s,
         color 0.25s ease;
     }
@@ -4382,16 +5391,6 @@ body {
 
 .gp-theme-moon-phases .gp-moon-phases-shadow-48 {
   opacity: clamp(0, (48 / 48 - var(--gp-progress)) * 10000000, 1);
-}
-
-/* The shared ease on --gp-progress (.gp-timer-visual) is off here under
-   reduced motion: without this, Skip and Reset sweep a hard shadow edge across
-   the moon in 0.8 s for a user who asked for reduced motion. It is the only
-   transition on that element, so nothing else is lost. */
-@media (prefers-reduced-motion: reduce) {
-  .gp-theme-moon-phases .gp-timer-visual {
-    transition: none;
-  }
 }
 
 /* ===== end of Theme 5: Moon Phases. ===== */

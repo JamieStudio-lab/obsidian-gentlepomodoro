@@ -29,6 +29,12 @@ ENDESGA32: list[str] = [
     "#262b44", "#181425", "#ff0044", "#68386c", "#b55088", "#f6757a", "#e8b796", "#c28569",
 ]
 
+# Six colours of our own for the afternoon sky (0.7.7). Endesga has two blues
+# and no violet: between its blue and its magenta there is only grey.
+AFTERNOON: list[str] = ["#1a82c9", "#1f4590", "#3f69b6", "#3a3f7d", "#7a5a9f", "#94589a"]
+
+PALETTE: list[str] = ENDESGA32 + AFTERNOON
+
 # Readable names for the indices the skyline actually uses.
 C = {
     "rust": 0, "orange_brown": 1, "cream": 2, "sand": 3, "tan": 4, "brown": 5, "dark_brown": 6,
@@ -37,13 +43,14 @@ C = {
     "white": 19, "grey_light": 20, "grey": 21, "grey_blue": 22, "slate": 23, "navy": 24,
     "ink": 25, "hot_pink": 26, "plum": 27, "magenta": 28, "salmon": 29, "peach": 30,
     "clay": 31,
+    # AFTERNOON
+    "azure": 32, "indigo_deep": 33, "indigo": 34, "violet_deep": 35, "violet": 36, "mauve": 37,
 }
 
 T = -1  # the transparent "index"
-TRANSPARENT_SLOT = len(ENDESGA32)  # palette entry used for T when saving
 
 # Suggested sky ramps, top -> horizon, one per plate, day -> night.
-# Variants may use their own, but must stay inside ENDESGA32.
+# Variants may use their own, but must stay inside PALETTE.
 SKY_RAMPS: dict[str, list[int]] = {
     "day": [C["blue_deep"], C["blue"], C["cyan"]],
     "afternoon": [C["blue_deep"], C["blue"], C["grey_light"]],
@@ -148,7 +155,10 @@ class Canvas:
         return all(v != T for v in self.data)
 
     # --- files ----------------------------------------------------------
-    def to_image(self, palette: Sequence[str] = ENDESGA32) -> Image.Image:
+    def to_image(self) -> Image.Image:
+        # Only a plate that uses a colour of AFTERNOON carries them.
+        palette = PALETTE if max(self.data) >= len(ENDESGA32) else ENDESGA32
+        slot = len(palette)
         img = Image.new("P", (self.w, self.h))
         flat: list[int] = []
         for hexv in palette:
@@ -158,15 +168,16 @@ class Canvas:
         # entries given, Aseprite opens a 33-entry palette intact, and the
         # padding was 60% of every plate's bytes — zeros shipped in main.js.
         img.putpalette(flat)
-        img.putdata([TRANSPARENT_SLOT if v == T else v for v in self.data])
-        img.info["transparency"] = TRANSPARENT_SLOT
+        img.putdata([slot if v == T else v for v in self.data])
+        img.info["transparency"] = slot
         return img
 
     def save(self, path: str) -> None:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        self.to_image().save(path, optimize=True, transparency=TRANSPARENT_SLOT)
+        img = self.to_image()
+        img.save(path, optimize=True, transparency=img.info["transparency"])
 
-    def to_rgba(self, palette: Sequence[str] = ENDESGA32) -> Image.Image:
+    def to_rgba(self, palette: Sequence[str] = PALETTE) -> Image.Image:
         img = Image.new("RGBA", (self.w, self.h), (0, 0, 0, 0))
         out = []
         for v in self.data:
@@ -179,7 +190,7 @@ class Canvas:
         return img
 
 
-def load(path: str, palette: Sequence[str] = ENDESGA32) -> Canvas:
+def load(path: str, palette: Sequence[str] = PALETTE) -> Canvas:
     """Read a PNG back into palette indices (nearest colour; alpha < 128 = transparent)."""
     img = Image.open(path).convert("RGBA")
     w, h = img.size

@@ -23,7 +23,8 @@ drew a hard dotted seam across the day plates. Same colours, no seam, and
 every light band pushed below the clock text (see SKY_KEYS).
 
 Layer set (see pixlib.ThemeLayers): sky-1..8 opaque, stars / buildings /
-windows-1..6 transparent. Every pixel is an Endesga 32 index.
+windows-1..6 transparent. Every pixel is an index into pixlib.PALETTE: Endesga
+32, and six colours of our own in the afternoon sky.
 """
 
 import os
@@ -78,6 +79,12 @@ def inside_clip(x: int, y: int) -> bool:
 # a large hue jump: an opacity blend of blue and magenta passes through a
 # grey nothing chose, while a designed plate keeps the saturation.
 #
+# Plates 2 to 4 were recoloured in 0.7.7. The first three used to share one
+# flat blue, so a session's first third looked still, and the fourth was
+# Endesga's grey-blue, the very grey the in-betweens were there to avoid. Now
+# the blue deepens from the first minute and turns violet, in colours of our
+# own (pixlib.AFTERNOON). Plates 1 and 5 to 8 are 0.6.2's, untouched.
+#
 # The rule that placed the keys: the white text runs to about row 90 (the
 # clock digits end near row 80, the "Ends" line under them near 90), so no
 # stop lighter than the mid tone may begin above row 92. The first cut had
@@ -87,12 +94,12 @@ def inside_clip(x: int, y: int) -> bool:
 SKY_KEYS = [
     # 1 day: deep at the very top, flat blue, a cyan haze in the dip
     [(0, C["blue_deep"]), (22, C["blue"]), (94, C["blue"]), (116, C["cyan"]), (128, C["cyan"])],
-    # 2 late day: the haze goes pale
-    [(0, C["blue_deep"]), (26, C["blue"]), (94, C["blue"]), (112, C["grey_light"]), (128, C["grey_light"])],
-    # 3 afternoon: grey, then peach and sand at the horizon
-    [(0, C["blue_deep"]), (22, C["blue"]), (92, C["blue"]), (106, C["grey_light"]), (118, C["peach"]), (128, C["sand"])],
-    # 4 golden hour: the blue dusts over, salmon and orange low
-    [(0, C["blue_deep"]), (28, C["grey_blue"]), (84, C["grey_blue"]), (100, C["salmon"]), (116, C["amber"]), (128, C["orange"])],
+    # 2 late day: the blue deepens, the haze goes pale
+    [(0, C["blue_deep"]), (26, C["azure"]), (94, C["azure"]), (112, C["grey_light"]), (128, C["grey_light"])],
+    # 3 afternoon: indigo, then peach, sand and amber at the horizon
+    [(0, C["indigo_deep"]), (24, C["indigo"]), (92, C["indigo"]), (106, C["peach"]), (118, C["sand"]), (128, C["amber"])],
+    # 4 golden hour: violet into mauve, salmon and orange low
+    [(0, C["violet_deep"]), (28, C["violet"]), (84, C["mauve"]), (100, C["salmon"]), (116, C["amber"]), (128, C["orange"])],
     # 5 dusk: slate -> plum -> magenta, salmon and amber on the horizon
     [(0, C["slate"]), (30, C["plum"]), (72, C["magenta"]), (104, C["salmon"]), (128, C["amber"])],
     # 6 late dusk: ink arriving at the top, the dusk colours lower, clay low

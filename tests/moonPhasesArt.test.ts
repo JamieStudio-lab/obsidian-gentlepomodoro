@@ -708,12 +708,10 @@ describe("agreement with the stylesheet and the build", () => {
     });
   });
 
-  // --gp-progress is already eased on .gp-timer-visual; a second ease would
+  // The view already eases --gp-progress (progressPace.ts); a second ease would
   // leave slices half-transparent for most of a second at every step.
   // Every rule of the theme, so a selector that reaches the plates without
   // naming one (`.gp-timer-shape img`) is caught too.
-  const reducedMotion = "@media (prefers-reduced-motion: reduce)";
-  const stillSelector = ".gp-theme-moon-phases .gp-timer-visual";
   const scanSelector = ".gp-theme-moon-phases .gp-timer-time";
   /** The reveal's four rules, the only ones of the theme that may carry a transition. */
   const REVEAL = [
@@ -722,19 +720,16 @@ describe("agreement with the stylesheet and the build", () => {
     ".gp-theme-moon-phases .gp-timer-visual:hover .gp-timer-time",
     ".gp-theme-moon-phases .gp-timer-visual.gp-peek .gp-timer-time",
   ];
-  const isStill = (r: (typeof rules)[number]): boolean =>
-    r.sel === stillSelector && r.context.join() === reducedMotion;
 
   it("puts no transition on any plate, or anywhere else in the theme", () => {
     const own = rules.filter((r) => namesClass(r.sel, "gp-theme-moon-phases"));
     expect(own.length).toBeGreaterThan(plateRules.length);
-    for (const r of own.filter((r) => !isStill(r) && !REVEAL.includes(r.sel)))
+    for (const r of own.filter((r) => !REVEAL.includes(r.sel)))
       expect(r.body, r.sel).not.toMatch(/transition/);
   });
 
   // The clock's reveal: rows from the top, in steps, and only where motion is
-  // welcome. One registered number is stepped and sizes the clock's box and
-  // its margin; opacity only ever switches. Whole bodies, so that a second
+  // welcome. The size of a mask is stepped; opacity only ever switches. Whole bodies, so that a second
   // declaration cannot win unseen.
   describe("the running clock's scan-line reveal", () => {
     const motion = "@media (prefers-reduced-motion: no-preference)";
@@ -747,9 +742,13 @@ describe("agreement with the stylesheet and the build", () => {
         .map((d) => d.trim().replace(/\s+/g, " "))
         .filter(Boolean);
     };
-    const step = "--gp-moon-rows 0.4s steps(8, end)";
+    const step = "-webkit-mask-size 0.4s steps(8, end), mask-size 0.4s steps(8, end)";
+    const rows = (height: string): string[] => [
+      `-webkit-mask-size: 100% ${height}`,
+      `mask-size: 100% ${height}`,
+    ];
     const shown = [
-      "--gp-moon-rows: 1",
+      ...rows("100%"),
       "opacity: 1",
       `transition: ${step}, opacity 0s, color 0.25s ease`,
     ];
@@ -757,38 +756,28 @@ describe("agreement with the stylesheet and the build", () => {
     const hoverSel = `${THEME} .gp-timer-visual:hover .gp-timer-time`;
     const peekSel = `${THEME} .gp-timer-visual.gp-peek .gp-timer-time`;
 
-    it("registers the number, at 1: every other theme's clock is whole", () => {
-      const registered = /@property\s+--gp-moon-rows\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-      expect(registered.replace(/\s+/g, " ").trim()).toBe(
-        'syntax: "<number>"; inherits: false; initial-value: 1;'
-      );
-    });
-
-    it("sizes the clock's one line and its margin from that number, so nothing moves", () => {
+    // The whole mask first: the shorthand resets the size after it.
+    it("covers the clock with a mask from the top, and moves nothing around it", () => {
+      const mask = "linear-gradient(#000, #000) top / 100% 100% no-repeat";
       expect(body(scanSelector, [motion])).toEqual([
-        "overflow: hidden",
-        "max-height: calc(var(--gp-moon-rows) * 1em)",
-        "margin-bottom: calc(0.65rem + (1 - var(--gp-moon-rows)) * 1em)",
+        `-webkit-mask: ${mask}`,
+        `mask: ${mask}`,
         `transition: ${step}, opacity 0s, color 0.25s ease`,
       ]);
-      // The shared clock is one line of line-height 1 with this margin under it.
-      const shared = rules.filter((r) => r.sel === ".gp-timer-time" && r.context.length === 0);
-      expect(shared[0].body).toMatch(/line-height:\s*1;/);
-      expect(shared[0].body).toMatch(/margin-bottom:\s*0\.65rem;/);
     });
 
-    // Lengths in em are new lengths whenever the font size changes, and
-    // `max-height: none` in another theme is nothing to step from.
-    it("steps the number and never a length", () => {
+    // A length in em is a new length whenever the font size changes, and the
+    // clock's own box pushes the lines under it. Percent of the clock is neither.
+    it("steps the mask and never a length or the clock's box", () => {
       for (const r of rules.filter((r) => r.sel.endsWith(" .gp-timer-time")))
-        expect(r.body, r.sel).not.toMatch(/transition:[^;]*(max-height|margin|height)/);
+        expect(r.body, r.sel).not.toMatch(/transition:[^;]*(height|margin|--)/);
     });
 
     // At rest 0, so a change of theme mid-session finds the clock hidden; and
     // only after the last row, so the rows are not cut short.
     it("hides it at 0 rows, with opacity off only after the wipe", () => {
       expect(body(hiddenSel, [motion])).toEqual([
-        "--gp-moon-rows: 0",
+        ...rows("0%"),
         "opacity: 0",
         `transition: ${step}, opacity 0s linear 0.4s, color 0.25s ease`,
       ]);
@@ -818,14 +807,6 @@ describe("agreement with the stylesheet and the build", () => {
     it("uses no clip-path anywhere in the stylesheet", () => {
       expect(css).not.toMatch(/clip-path/);
     });
-  });
-
-  // The shared ease on --gp-progress would sweep the shadow's hard edge across
-  // the moon on Skip and Reset.
-  it("stops the progress ease under reduced motion", () => {
-    const still = rules.filter(isStill);
-    expect(still.length).toBe(1);
-    expect(still[0].body.trim()).toBe("transition: none;");
   });
 
   it("only addresses plate classes the view builds", () => {

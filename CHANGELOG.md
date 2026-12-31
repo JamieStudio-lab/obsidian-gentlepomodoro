@@ -4,6 +4,57 @@ All notable changes to **Gentle Pomodoro** are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.7] — 2026-12-31
+
+**A sixth theme, Pixel city 2: one whole day over the rooftops as you focus.
+Pixel city stays, with a livelier afternoon sky.**
+
+### Added
+
+- **A new theme, Pixel city 2.** A focus runs from dawn to midnight: a pink
+  dawn, a blue noon, an orange sunset, a violet dusk, a navy night.
+  - The sun crosses the sky and sets behind the city, clouds drift, and the
+    moon rises. Windows and string lights come on as it gets dark. Birds pass,
+    a chimney smokes, the washing comes in, and a cat moves about the roof.
+  - A break runs the same day backwards, from night to dawn, without the birds
+    and the smoke.
+  - The timer text is in the pixel font that Moon phases uses, in plain white.
+  - The day/night badge is hidden in this theme: the sun and the moon show the
+    same thing.
+  - Choose it under **Theme** in the settings. If you use Pixel city, you stay
+    on Pixel city.
+
+### Changed
+
+- **Pixel city: the sky changes sooner, and no longer turns grey.** It used to
+  stay one flat blue for the first third of a focus and pass through grey on the
+  way to sunset. Now the blue deepens from the start and turns violet, then
+  pink. The city, the cat, the windows, the evening and the night are as they
+  were.
+- **Pixel city: the "Ends 15:30" line is easier to read** over the rooftops and
+  the lit windows.
+- **The timer uses less processor time while it runs.** For Pixel city that is
+  about a fifth to a third less in a 25-minute focus, measured on one Mac.
+- With reduced motion on, Skip and Reset now change the colours at once in every
+  theme but Classic. Until now only Moon phases did.
+
+### Fixed
+
+- **Zooming Obsidian while a session ran could crash its whole window**, if
+  Obsidian was first installed a while ago. It could happen in any theme, and in
+  earlier versions of the plugin too. The cause is a bug in the older browser
+  engine that comes with an old installer, and the plugin no longer sets it off.
+  Obsidian's own updates do not replace that engine. Downloading Obsidian again
+  from its website does.
+- Skipping between a focus and a break of the same length, with the timer
+  stopped, left the picture at the wrong end of the day until you pressed
+  Start. Adding five minutes and then pressing Reset could do the same. This
+  could happen in every theme.
+- **Turning the plugin off and on, or reloading it, could open one more timer
+  panel each time**, with **Auto-open on startup** on. It did not happen from
+  Obsidian's Settings window, only when something else reloaded the plugin.
+  Extra panels that are already open stay until you close them.
+
 ## [0.7.6] — 2026-12-22
 
 **A fifth theme, Moon phases: a silver pixel-art moon that fills as you focus.**
