@@ -4,7 +4,7 @@ All notable changes to **Gentle Pomodoro** are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.7.7] — 2026-12-22
+## [0.7.7] — 2026-12-31
 
 **A sixth theme, Pixel city 2: one whole day over the rooftops as you focus.
 Pixel city stays, with a livelier afternoon sky.**
